@@ -303,20 +303,20 @@ export function analyzeColorSelection(
 
 /**
  * Toggle форматирования тегом (B/I/U/S).
+ * Если текст не выделен (свёрнутая каретка или выделение без текста) — ничего
+ * не делает и возвращает null: пустые обёртки не создаются.
  * Возвращает Range для восстановления выделения или null.
  */
 export function toggleTag(editor: HTMLElement, range: Range, tag: string): Range | null {
-  // Свёрнутое выделение (просто каретка): внутри обёртки — снимаем формат,
-  // иначе создаём пустую обёртку «для ввода» (дальнейший ввод будет форматным).
-  if (range.collapsed) {
-    const existing = closestWithTag(range.startContainer, tag, editor)
-    if (existing) return unwrap(existing)
-    return applyWrap(range, document.createElement(tag.toLowerCase()))
-  }
+  // Без выделения текста кнопки ничего не делают.
+  if (range.collapsed) return null
 
   const { hasText, allInTag, wrappers } = analyzeTagSelection(editor, range, tag)
 
-  if (hasText && allInTag && wrappers.length > 0) {
+  // Выделение без текста (пустая строка, одни пробелы) — тоже ничего не делаем.
+  if (!hasText) return null
+
+  if (allInTag && wrappers.length > 0) {
     // Весь текст выделения уже отформатирован — снимаем форматирование со всех
     // обёрток в выделении (в т.ч. если Ctrl+A захватил края).
     const saved = range.cloneRange()
@@ -334,22 +334,20 @@ export function toggleTag(editor: HTMLElement, range: Range, tag: string): Range
 
 /**
  * Toggle цвета текста. targetHex — нормализованный цвет вида #rrggbb.
+ * Если текст не выделен (свёрнутая каретка или выделение без текста) — ничего
+ * не делает и возвращает null: пустые span не создаются.
  * Возвращает Range для восстановления выделения или null.
  */
 export function toggleColor(editor: HTMLElement, range: Range, targetHex: string): Range | null {
-  if (range.collapsed) {
-    const existing = closestColoredSpan(range.startContainer, editor)
-    if (existing && styleColorToHex(existing.style.color) === targetHex) {
-      return unwrap(existing)
-    }
-    const span = document.createElement('span')
-    span.style.color = targetHex
-    return applyWrap(range, span)
-  }
+  // Без выделения текста кнопки ничего не делают.
+  if (range.collapsed) return null
 
   const { hasText, allMatch, wrappers } = analyzeColorSelection(editor, range, targetHex)
 
-  if (hasText && allMatch && wrappers.length > 0) {
+  // Выделение без текста (пустая строка, одни пробелы) — тоже ничего не делаем.
+  if (!hasText) return null
+
+  if (allMatch && wrappers.length > 0) {
     // Весь текст выделения уже этого цвета — снимаем цвет.
     const saved = range.cloneRange()
     for (const w of wrappers) {

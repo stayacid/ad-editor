@@ -146,22 +146,37 @@ describe('toggleTag', () => {
     expect(editor.innerHTML).toBe('<b>при</b>вет')
   })
 
-  it('каретка внутри жирного текста снимает жирный', () => {
-    const editor = makeEditor('<b>текст</b>')
-    const b = editor.querySelector('b')!
-    toggleTag(editor, caretAt(b.firstChild!, 2), 'B')
+  it('РЕГРЕССИЯ: без выделения текста ничего не делает, пустые обёртки не создаются', () => {
+    // Свёрнутая каретка вне обёртки (раньше здесь создавался пустой <b>).
+    const editor = makeEditor('текст')
+    expect(toggleTag(editor, caretAt(editor.firstChild!, 2), 'B')).toBeNull()
     expect(editor.innerHTML).toBe('текст')
+
+    // Свёрнутая каретка внутри обёртки — тоже без изменений (раньше формат снимался).
+    const editor2 = makeEditor('<b>текст</b>')
+    const b = editor2.querySelector('b')!
+    expect(toggleTag(editor2, caretAt(b.firstChild!, 2), 'B')).toBeNull()
+    expect(editor2.innerHTML).toBe('<b>текст</b>')
+
+    // Пустой редактор: Ctrl+A даёт свёрнутый range — тоже no-op.
+    const editor3 = makeEditor('')
+    expect(toggleTag(editor3, selectAll(editor3), 'B')).toBeNull()
+    expect(editor3.innerHTML).toBe('')
   })
 
-  it('каретка вне форматирования создаёт пустую обёртку для ввода', () => {
-    const editor = makeEditor('текст')
-    const after = toggleTag(editor, caretAt(editor.firstChild!, 2), 'B')
-    expect(editor.innerHTML).toBe('те<b></b>кст')
-    expect(after).not.toBeNull()
+  it('выделение без текста (пустая строка, одни пробелы) не создаёт тегов', () => {
+    // Выделение пустой строки (только <br>, текста нет).
+    const editor = makeEditor('<div>текст</div><div><br></div>')
+    const emptyLine = editor.querySelectorAll('div')[1]!
+    const range = document.createRange()
+    range.selectNodeContents(emptyLine)
+    expect(toggleTag(editor, range, 'B')).toBeNull()
+    expect(editor.innerHTML).toBe('<div>текст</div><div><br></div>')
 
-    // Повторное нажатие с кареткой внутри пустой обёртки не плодит вложенность.
-    toggleTag(editor, after!, 'B')
-    expect(editor.innerHTML).toBe('текст')
+    // Выделение из одних пробелов.
+    const editor2 = makeEditor('   ')
+    expect(toggleTag(editor2, selectAll(editor2), 'B')).toBeNull()
+    expect(editor2.innerHTML).toBe('   ')
   })
 
   it('подчёркивание и зачёркивание работают как toggle', () => {
@@ -219,6 +234,30 @@ describe('toggleColor', () => {
     toggleColor(editor, after!, '#ff0000')
     expect(editor.textContent).toBe('раз два')
     expect(editor.querySelector('span')).toBeNull()
+  })
+
+  it('РЕГРЕССИЯ: без выделения текста цвет не меняется, пустые span не создаются', () => {
+    // Свёрнутая каретка вне span (раньше здесь создавался пустой цветной span).
+    const editor = makeEditor('текст')
+    expect(toggleColor(editor, caretAt(editor.firstChild!, 2), '#ff0000')).toBeNull()
+    expect(editor.innerHTML).toBe('текст')
+
+    // Свёрнутая каретка внутри span того же цвета — тоже без изменений.
+    const editor2 = makeEditor('<span style="color: #ff0000">текст</span>')
+    const span = editor2.querySelector('span')!
+    expect(toggleColor(editor2, caretAt(span.firstChild!, 2), '#ff0000')).toBeNull()
+    const remaining = editor2.querySelector('span')
+    expect(remaining).not.toBeNull()
+    expect(styleColorToHex(remaining!.style.color)).toBe('#ff0000')
+    expect(editor2.textContent).toBe('текст')
+
+    // Выделение без текста — тоже no-op.
+    const editor3 = makeEditor('<div><br></div>')
+    const emptyLine = editor3.querySelector('div')!
+    const range = document.createRange()
+    range.selectNodeContents(emptyLine)
+    expect(toggleColor(editor3, range, '#ff0000')).toBeNull()
+    expect(editor3.querySelector('span')).toBeNull()
   })
 
   it('снятие цвета не задевает обёртки другого цвета', () => {
