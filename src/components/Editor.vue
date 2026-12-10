@@ -1,16 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import {
+  TAG_BY_FORMAT,
+  type FormatName,
+  normalizeHex,
+  styleColorToHex,
+  closestWithTag,
+  closestColoredSpan,
+  toggleTag,
+  toggleColor as applyColorToggle,
+} from './editorFormat'
 
 /**
  * WYSIWYG-редактор (Этап 2).
  * Форматирование реализовано через Range API + кастомную сериализацию DOM,
- * без использования document.execCommand.
+ * без использования document.execCommand. Логика toggle вынесена в ./editorFormat
+ * и покрыта тестами (src/__tests__/editorFormat.spec.ts).
  *
  * Кнопки тулбара работают как toggle:
- *  - если выделение уже внутри обёртки с нужным тегом — обёртка снимается (unwrap),
- *    при этом вложенные обёртки (<b><i>…</i></b>) сохраняют своё форматирование;
- *  - иначе выделение оборачивается в новый элемент, а соседние однотипные
- *    обёртки склеиваются, чтобы DOM не распухал.
+ *  - если весь текст выделения уже отформатирован — форматирование снимается
+ *    (повторное нажатие убирает жирный/курсив/зачёркивание/подчёркивание/цвет);
+ *  - иначе оно применяется, причём вложенные обёртки одного формата схлопываются,
+ *    поэтому форматирование не накапливается.
  */
 
 const editorRef = ref<HTMLElement | null>(null)
@@ -29,153 +40,6 @@ const colorInput = ref('#fff')
 const colorInputValid = ref(true)
 
 const previewColor = computed(() => normalizeHex(colorInput.value) ?? 'transparent')
-
-const TAG_BY_FORMAT = {
-  bold: 'B',
-  italic: 'I',
-  strike: 'S',
-  underline: 'U',
-} as const
-type FormatName = keyof typeof TAG_BY_FORMAT
-
-/* ---------- цвет ---------- */
-
-/** Валидация hex цвета из плана: ^#?[0-9a-fA-F]{3}$ (допускаем и 6 символов). */
-function normalizeHex(input: string): string | null {
-  const m = input.trim().match(/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
-  if (!m) return null
-  let h = (m[1] ?? '').toLowerCase()
-  if (h.length === 3) h = [...h].map((c) => c + c).join('')
-  return `#${h}`
-}
-
-/** Приводит значение style.color (в т.ч. rgb(...) от браузера) к #rrggbb. */
-function styleColorToHex(styleColor: string): string | null {
-  const c = styleColor.trim().toLowerCase()
-  if (!c) return null
-  if (c.startsWith('#')) return normalizeHex(c)
-  const m = c.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/)
-  if (!m) return null
-  const hex = (n: string | undefined) =>
-    Number.parseInt(n ?? '0', 10).toString(16).padStart(2, '0')
-  return `#${hex(m[1])}${hex(m[2])}${hex(m[3])}`
-}
-
-function hasOtherStyles(el: HTMLElement): boolean {
-  const style = el.getAttribute('style') ?? ''
-  return style
-    .split(';')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0 && !/^color\s*:/i.test(s)).length > 0
-}
-
-/* ---------- DOM-хелперы ---------- */
-
-function elementOf(node: Node | null): HTMLElement | null {
-  if (!node) return null
-  return node instanceof HTMLElement ? node : node.parentElement
-}
-
-/** Ближайший предок внутри редактора с данным тегом (или null). */
-function closestWithTag(node: Node | null, tagName: string, root: HTMLElement): HTMLElement | null {
-  let el = elementOf(node)
-  while (el && el !== root) {
-    if (el.tagName === tagName) return el
-    el = el.parentElement
-  }
-  return null
-}
-
-/** Ближайший предок-span с установленным цветом (или null). */
-function closestColoredSpan(node: Node | null, root: HTMLElement): HTMLElement | null {
-  let el = elementOf(node)
-  while (el && el !== root) {
-    if (el.tagName === 'SPAN' && el.style.color) return el
-    el = el.parentElement
-  }
-  return null
-}
-
-/** Полный ли range лежит внутри элемента. */
-function rangeWithinElement(inner: Range, outerEl: HTMLElement): boolean {
-  const outer = document.createRange()
-  outer.selectNode(outerEl)
-  return (
-    outer.compareBoundaryPoints(Range.START_TO_END, inner) <= 0 &&
-    outer.compareBoundaryPoints(Range.END_TO_START, inner) >= 0
-  )
-}
-
-function sameFormat(a: Element, b: Element): boolean {
-  if (a.tagName !== b.tagName) return false
-  const styleOf = (el: Element) => (el instanceof HTMLElement ? el.style.cssText : '')
-  return styleOf(a) === styleOf(b)
-}
-
-/** Склеивает el с соседними слева/справа элементами того же формата. */
-function mergeWithSiblings(el: Element): void {
-  let prev = el.previousElementSibling
-  while (prev && sameFormat(prev, el)) {
-    const anchor = el.firstChild
-    while (prev.firstChild) el.insertBefore(prev.firstChild, anchor)
-    prev.remove()
-    prev = el.previousElementSibling
-  }
-  let next = el.nextElementSibling
-  while (next && sameFormat(el, next)) {
-    while (next.firstChild) el.appendChild(next.firstChild)
-    const after = next.nextElementSibling
-    next.remove()
-    next = after
-  }
-}
-
-/** Range, покрывающее содержимое элемента (или его позицию, если он пуст). */
-function rangeOver(el: HTMLElement): Range {
-  const range = document.createRange()
-  const first = el.firstChild
-  const last = el.lastChild
-  if (first && last) {
-    range.setStartBefore(first)
-    range.setEndAfter(last)
-    return range
-  }
-  const parent = el.parentNode
-  if (parent) {
-    const index = Array.prototype.indexOf.call(parent.childNodes, el)
-    range.setStart(parent, index)
-    range.setEnd(parent, index)
-  }
-  return range
-}
-
-/**
- * Снимает форматирование: заменяет элемент его содержимым.
- * Вложенные обёртки (<i> внутри <b>) остаются нетронутыми.
- */
-function unwrap(el: HTMLElement): Range {
-  const range = rangeOver(el)
-  const parent = el.parentNode
-  if (!parent) return range
-  const first = el.firstChild
-  const last = el.lastChild
-  while (el.firstChild) parent.insertBefore(el.firstChild, el)
-  parent.removeChild(el)
-  if (first instanceof Element) mergeWithSiblings(first)
-  if (last instanceof Element && last !== first) mergeWithSiblings(last)
-  return range
-}
-
-/** Оборачивает содержимое range в новый элемент el. */
-function applyWrap(range: Range, el: HTMLElement): Range {
-  const contents = range.extractContents()
-  el.appendChild(contents)
-  range.insertNode(el)
-  mergeWithSiblings(el)
-  const result = document.createRange()
-  result.selectNodeContents(el)
-  return result
-}
 
 /* ---------- выделение ---------- */
 
@@ -205,16 +69,8 @@ function toggleFormat(format: FormatName): void {
   const range = editorRange()
   if (!editor || !range) return
 
-  const tag = TAG_BY_FORMAT[format]
-  const existing = closestWithTag(range.startContainer, tag, editor)
-
-  if (existing && rangeWithinElement(range, existing)) {
-    // Формат уже применён ко всему выделению — снимаем обёртку.
-    setSelection(unwrap(existing))
-  } else {
-    // Иначе оборачиваем выделение (вложенные обёртки корректно сохраняются).
-    setSelection(applyWrap(range, document.createElement(tag.toLowerCase())))
-  }
+  const result = toggleTag(editor, range, TAG_BY_FORMAT[format])
+  if (result) setSelection(result)
   updateActiveFormats()
 }
 
@@ -226,25 +82,8 @@ function toggleColor(): void {
   const range = editorRange()
   if (!editor || !range || !target) return
 
-  const existing = closestColoredSpan(range.startContainer, editor)
-
-  if (
-    existing &&
-    rangeWithinElement(range, existing) &&
-    styleColorToHex(existing.style.color) === target
-  ) {
-    // Тот же цвет уже применён — снимаем.
-    if (hasOtherStyles(existing)) {
-      existing.style.removeProperty('color')
-      setSelection(rangeOver(existing))
-    } else {
-      setSelection(unwrap(existing))
-    }
-  } else {
-    const span = document.createElement('span')
-    span.style.color = target
-    setSelection(applyWrap(range, span))
-  }
+  const result = applyColorToggle(editor, range, target)
+  if (result) setSelection(result)
   updateActiveFormats()
 }
 

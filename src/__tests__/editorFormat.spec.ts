@@ -1,0 +1,237 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import {
+  normalizeHex,
+  styleColorToHex,
+  toggleTag,
+  toggleColor,
+} from '../components/editorFormat'
+
+/* ---------- тестовые утилиты ---------- */
+
+function makeEditor(html: string): HTMLElement {
+  const editor = document.createElement('div')
+  editor.innerHTML = html
+  document.body.append(editor)
+  return editor
+}
+
+function selectAll(editor: HTMLElement): Range {
+  const range = document.createRange()
+  range.selectNodeContents(editor)
+  return range
+}
+
+function caretAt(node: Node, offset: number): Range {
+  const range = document.createRange()
+  range.setStart(node, offset)
+  range.setEnd(node, offset)
+  return range
+}
+
+function selectOffsets(editor: HTMLElement, start: number, end: number): Range {
+  // Выделение по символам видимого текста (пробелы и теги игнорируются).
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  let seen = 0
+  let started = false
+  let node = walker.nextNode()
+  while (node) {
+    const len = (node.textContent ?? '').length
+    if (!started && seen + len >= start) {
+      range.setStart(node, start - seen)
+      started = true
+    }
+    if (started && seen + len >= end) {
+      range.setEnd(node, end - seen)
+      return range
+    }
+    seen += len
+    node = walker.nextNode()
+  }
+  throw new Error('offsets out of range')
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+})
+
+/* ---------- цвет: валидация и нормализация ---------- */
+
+describe('normalizeHex', () => {
+  it('раскрывает 3-символьный hex (требование плана)', () => {
+    expect(normalizeHex('fff')).toBe('#ffffff')
+    expect(normalizeHex('#abc')).toBe('#aabbcc')
+  })
+
+  it('принимает 6 символов', () => {
+    expect(normalizeHex('#1a2b3c')).toBe('#1a2b3c')
+    expect(normalizeHex('A1B2C3')).toBe('#a1b2c3')
+  })
+
+  it('отклоняет некорректный ввод', () => {
+    expect(normalizeHex('')).toBeNull()
+    expect(normalizeHex('ff')).toBeNull()
+    expect(normalizeHex('ggg')).toBeNull()
+    expect(normalizeHex('#12345')).toBeNull()
+  })
+})
+
+describe('styleColorToHex', () => {
+  it('распознаёт hex и rgb()', () => {
+    expect(styleColorToHex('#fff')).toBe('#ffffff')
+    expect(styleColorToHex('rgb(255, 0, 0)')).toBe('#ff0000')
+    expect(styleColorToHex('')).toBeNull()
+    expect(styleColorToHex('red')).toBeNull()
+  })
+})
+
+/* ---------- toggle тегов (B/I/U/S) ---------- */
+
+describe('toggleTag', () => {
+  it('применяет жирный к выделению и снимает его повторным нажатием', () => {
+    const editor = makeEditor('текст')
+    const after = toggleTag(editor, selectAll(editor), 'B')
+    expect(editor.innerHTML).toBe('<b>текст</b>')
+    expect(after).not.toBeNull()
+
+    toggleTag(editor, after!, 'B')
+    expect(editor.innerHTML).toBe('текст')
+  })
+
+  it('РЕГРЕССИЯ: частичное выделение жирного не плодит <b><b> при включении', () => {
+    // Старый баг: выделение целиком «накрывает» обёртку, но rangeWithinElement
+    // считал его не целиком внутри → вложенный <b><b>раз</b> два</b>.
+    const editor = makeEditor('<b>раз</b> два')
+    const after = toggleTag(editor, selectAll(editor), 'B')
+    expect(editor.innerHTML).toBe('<b>раз два</b>')
+
+    // Повторное нажатие снимает жирный со всего выделения.
+    toggleTag(editor, after!, 'B')
+    expect(editor.innerHTML).toBe('раз два')
+  })
+
+  it('РЕГРЕССИЯ: нажатие на полностью жирном тексте снимает формат', () => {
+    const editor = makeEditor('<b>текст</b>')
+    toggleTag(editor, selectAll(editor), 'B')
+    expect(editor.innerHTML).toBe('текст')
+    // Второе нажатие снова включает жирный (корректный toggle),
+    // а не создаёт вложенную обёртку.
+    const after = toggleTag(editor, selectAll(editor), 'B')
+    expect(editor.innerHTML).toBe('<b>текст</b>')
+    expect(after).not.toBeNull()
+    expect(editor.querySelectorAll('b').length).toBe(1)
+  })
+
+  it('снимает жирный со всех обёрток в выделении', () => {
+    const editor = makeEditor('<b>раз</b> <b>два</b>')
+    toggleTag(editor, selectAll(editor), 'B')
+    expect(editor.innerHTML).toBe('раз два')
+  })
+
+  it('сохраняет вложенные обёртки другого формата', () => {
+    const editor = makeEditor('<b><i>текст</i></b>')
+    toggleTag(editor, selectAll(editor), 'B')
+    expect(editor.innerHTML).toBe('<i>текст</i>')
+
+    const editor2 = makeEditor('<b><i>текст</i></b>')
+    toggleTag(editor2, selectAll(editor2), 'I')
+    expect(editor2.innerHTML).toBe('<b>текст</b>')
+  })
+
+  it('форматирует только выделенную часть слова', () => {
+    const editor = makeEditor('привет')
+    const range = selectOffsets(editor, 0, 3)
+    toggleTag(editor, range, 'B')
+    expect(editor.innerHTML).toBe('<b>при</b>вет')
+  })
+
+  it('каретка внутри жирного текста снимает жирный', () => {
+    const editor = makeEditor('<b>текст</b>')
+    const b = editor.querySelector('b')!
+    toggleTag(editor, caretAt(b.firstChild!, 2), 'B')
+    expect(editor.innerHTML).toBe('текст')
+  })
+
+  it('каретка вне форматирования создаёт пустую обёртку для ввода', () => {
+    const editor = makeEditor('текст')
+    const after = toggleTag(editor, caretAt(editor.firstChild!, 2), 'B')
+    expect(editor.innerHTML).toBe('те<b></b>кст')
+    expect(after).not.toBeNull()
+
+    // Повторное нажатие с кареткой внутри пустой обёртки не плодит вложенность.
+    toggleTag(editor, after!, 'B')
+    expect(editor.innerHTML).toBe('текст')
+  })
+
+  it('подчёркивание и зачёркивание работают как toggle', () => {
+    const editor = makeEditor('текст')
+    let after = toggleTag(editor, selectAll(editor), 'U')
+    expect(editor.innerHTML).toBe('<u>текст</u>')
+    after = toggleTag(editor, after!, 'U')
+    expect(editor.innerHTML).toBe('текст')
+
+    after = toggleTag(editor, selectAll(editor), 'S')
+    expect(editor.innerHTML).toBe('<s>текст</s>')
+    toggleTag(editor, after!, 'S')
+    expect(editor.innerHTML).toBe('текст')
+  })
+
+  it('жирный + курсив одновременно: снятие одного не трогает другое', () => {
+    const editor = makeEditor('текст')
+    let after = toggleTag(editor, selectAll(editor), 'B')
+    after = toggleTag(editor, after!, 'I')
+    expect(editor.innerHTML).toBe('<b><i>текст</i></b>')
+
+    // Снимаем курсив — жирный остаётся.
+    after = toggleTag(editor, after!, 'I')
+    expect(editor.innerHTML).toBe('<b>текст</b>')
+  })
+})
+
+/* ---------- toggle цвета ---------- */
+
+describe('toggleColor', () => {
+  it('применяет цвет и снимает его повторным нажатием', () => {
+    const editor = makeEditor('текст')
+    const after = toggleColor(editor, selectAll(editor), '#ff0000')
+    const span = editor.querySelector('span')
+    expect(span).not.toBeNull()
+    expect(styleColorToHex(span!.style.color)).toBe('#ff0000')
+
+    toggleColor(editor, after!, '#ff0000')
+    expect(editor.querySelector('span')).toBeNull()
+    expect(editor.textContent).toBe('текст')
+  })
+
+  it('rgb и hex одного цвета считаются одинаковым форматированием', () => {
+    const editor = makeEditor('<span style="color: rgb(255, 0, 0)">текст</span>')
+    toggleColor(editor, selectAll(editor), '#ff0000')
+    expect(editor.querySelector('span')).toBeNull()
+    expect(editor.textContent).toBe('текст')
+  })
+
+  it('РЕГРЕССИЯ: повторно окрашенное выделение не накапливает span', () => {
+    const editor = makeEditor('<span style="color: rgb(255, 0, 0)">раз</span> два')
+    const after = toggleColor(editor, selectAll(editor), '#ff0000')
+    // Теперь весь текст в красном — повторное нажатие должно снять цвет,
+    // а не вложить span внутрь span.
+    toggleColor(editor, after!, '#ff0000')
+    expect(editor.textContent).toBe('раз два')
+    expect(editor.querySelector('span')).toBeNull()
+  })
+
+  it('снятие цвета не задевает обёртки другого цвета', () => {
+    const editor = makeEditor('<span style="color: rgb(255, 0, 0)">текст</span>')
+    // Запрашиваем синий: красный не считается целевым — оборачиваем.
+    toggleColor(editor, selectAll(editor), '#0000ff')
+    expect(editor.querySelectorAll('span').length).toBe(2)
+
+    // Повторное нажатие синим снимает только синий слой, красный остаётся.
+    toggleColor(editor, selectAll(editor), '#0000ff')
+    const remaining = editor.querySelector('span')
+    expect(remaining).not.toBeNull()
+    expect(styleColorToHex(remaining!.style.color)).toBe('#ff0000')
+    expect(editor.textContent).toBe('текст')
+  })
+})

@@ -9,9 +9,9 @@ describe('App', () => {
     expect(wrapper.text()).toContain('Z Route Redemption')
   })
 
-  it('renders the editor placeholder', () => {
+  it('renders the editor section', () => {
     const wrapper = mount(App)
-    expect(wrapper.text()).toContain('Окно ввода текста')
+    expect(wrapper.text()).toContain('Редактор текста')
   })
 
   it('renders the history column placeholder', () => {
