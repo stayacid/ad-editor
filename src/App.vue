@@ -2,7 +2,7 @@
 // Этап 1 — каркас и layout (mobile-first).
 // Реальный редактор и история появятся в этапах 2 и 5 соответственно.
 
-import Editor from './components/Editor.vue'
+import TextEditor from './components/TextEditor.vue'
 </script>
 
 <template>
@@ -18,7 +18,7 @@ import Editor from './components/Editor.vue'
     <main class="app-main">
       <!-- Этап 2: здесь появится contenteditable-окно ввода и тулбар -->
       <section class="editor-panel" aria-label="Окно ввода текста">
-        <Editor />
+        <TextEditor />
       </section>
 
       <!-- Этап 5: здесь появится список истории записей -->
