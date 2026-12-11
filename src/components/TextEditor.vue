@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   TAG_BY_FORMAT,
   type FormatName,
   normalizeHex,
+  shortenHex,
   styleColorToHex,
   closestWithTag,
   closestColoredSpan,
@@ -24,6 +25,10 @@ import {
  *    поэтому форматирование не накапливается;
  *  - если текст не выделен (каретка или выделение без текста) — кнопки ничего
  *    не делают, пустые теги не создаются.
+ *
+ * Цвет выбирается через Element Plus ColorPicker (стандартный 6-значный hex),
+ * а применяется как трёхзначное значение из плана: оставляются первый, третий
+ * и пятый символы (#ff0000 → #f00).
  */
 
 const editorRef = ref<HTMLElement | null>(null)
@@ -37,11 +42,11 @@ const activeFormats = reactive({
   color: null as string | null,
 })
 
-// Поле ввода цвета: 3 символа hex (например #fff), валидация по плану
-const colorInput = ref('#fff')
-const colorInputValid = ref(true)
-
-const previewColor = computed(() => normalizeHex(colorInput.value) ?? 'transparent')
+// Цвет: Element Plus ColorPicker отдаёт стандартный шестизначный hex (#rrggbb).
+// По формату плана используется трёхзначное значение: оставляются первый, третий
+// и пятый символы (#ff0000 → #f00). Перед применением укороченное значение
+// нормализуется обратно в шестизначное (см. toggleColor).
+const selectedColor = ref<string | null>('#fff')
 
 /* ---------- выделение ---------- */
 
@@ -77,12 +82,16 @@ function toggleFormat(format: FormatName): void {
 }
 
 function toggleColor(): void {
-  const target = normalizeHex(colorInput.value)
-  colorInputValid.value = target !== null
-
   const editor = editorRef.value
   const range = editorRange()
-  if (!editor || !range || !target) return
+  if (!editor || !range) return
+
+  // ColorPicker отдаёт стандартный шестизначный hex; по плану обрезаем его до
+  // трёхзначного (первый, третий и пятый символы), затем нормализуем обратно
+  // в шестизначное — такое значение сравнивается со style.color в toggle.
+  const short = shortenHex(selectedColor.value ?? '')
+  const target = short !== null ? normalizeHex(short) : null
+  if (!target) return
 
   const result = applyColorToggle(editor, range, target)
   if (result) setSelection(result)
@@ -143,10 +152,6 @@ function onEditorKeydown(event: KeyboardEvent): void {
     event.preventDefault()
     toggleFormat('underline')
   }
-}
-
-function onColorInput(): void {
-  colorInputValid.value = normalizeHex(colorInput.value) !== null
 }
 
 function onSelectionChange(): void {
@@ -217,29 +222,20 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="toolbar-group toolbar-group-color">
+        <el-color-picker
+          v-model="selectedColor"
+          title="Цвет текста"
+          aria-label="Цвет текста"
+        />
         <button
           type="button"
-          class="color-swatch"
-          :class="{ invalid: !colorInputValid }"
-          :style="{ backgroundColor: previewColor }"
+          class="toolbar-btn apply-color-btn"
           title="Применить цвет к выделенному тексту"
-          aria-label="Применить цвет"
           @mousedown.prevent
           @click="toggleColor"
-        ></button>
-        <input
-          v-model="colorInput"
-          class="color-input"
-          :class="{ invalid: !colorInputValid }"
-          type="text"
-          placeholder="#fff"
-          maxlength="7"
-          spellcheck="false"
-          autocomplete="off"
-          title="Цвет текста: 3 символа hex, например #fff"
-          @input="onColorInput"
-          @keydown.enter.prevent="toggleColor"
-        />
+        >
+          Применить
+        </button>
       </div>
     </div>
 
@@ -332,37 +328,10 @@ onBeforeUnmount(() => {
   text-decoration: underline;
 }
 
-.color-swatch {
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
-  cursor: pointer;
-}
-
-.color-swatch.invalid {
-  border-style: dashed;
-}
-
-.color-input {
-  width: 4.5rem;
-  height: 1.75rem;
-  padding: 0 0.5rem;
-  background: var(--panel-hover);
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
-  color: var(--text);
+.apply-color-btn {
+  padding: 0.375rem 0.625rem;
   font-size: 0.8125rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.color-input:focus {
-  outline: 1px solid var(--accent);
-}
-
-.color-input.invalid {
-  border-color: #ef4444;
+  white-space: nowrap;
 }
 
 .editor-content {

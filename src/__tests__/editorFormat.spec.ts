@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   normalizeHex,
+  shortenHex,
   styleColorToHex,
   toggleTag,
   toggleColor,
@@ -83,6 +84,28 @@ describe('styleColorToHex', () => {
     expect(styleColorToHex('rgb(255, 0, 0)')).toBe('#ff0000')
     expect(styleColorToHex('')).toBeNull()
     expect(styleColorToHex('red')).toBeNull()
+  })
+})
+
+describe('shortenHex', () => {
+  it('оставляет первый, третий и пятый символы hex (требование плана)', () => {
+    expect(shortenHex('#ff0000')).toBe('#f00')
+    expect(shortenHex('#aabbcc')).toBe('#abc')
+    // a1b2c3 → a(1-й), b(3-й), c(5-й)
+    expect(shortenHex('#a1b2c3')).toBe('#abc')
+    expect(shortenHex('123456')).toBe('#135')
+    expect(shortenHex('#abcdef')).toBe('#ace')
+  })
+
+  it('идемпотентна для трёхзначных значений', () => {
+    expect(shortenHex('#fff')).toBe('#fff')
+    expect(shortenHex('f00')).toBe('#f00')
+  })
+
+  it('отклоняет некорректный ввод', () => {
+    expect(shortenHex('')).toBeNull()
+    expect(shortenHex('#gg0000')).toBeNull()
+    expect(shortenHex('#12')).toBeNull()
   })
 })
 

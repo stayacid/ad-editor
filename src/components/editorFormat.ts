@@ -34,6 +34,18 @@ export function normalizeHex(input: string): string | null {
   return `#${h}`
 }
 
+/**
+ * Обрезает цвет до трёхзначного значения (формат из плана): оставляет только
+ * первый, третий и пятый символы hex — #ff0000 → #f00, #a1b2c3 → #abc.
+ * Принимает трёх- и шестизначные значения (с # и без).
+ */
+export function shortenHex(input: string): string | null {
+  const full = normalizeHex(input)
+  if (!full) return null
+  const digits = full.slice(1)
+  return `#${digits.charAt(0)}${digits.charAt(2)}${digits.charAt(4)}`
+}
+
 /** Приводит значение style.color (в т.ч. rgb(...) от браузера) к #rrggbb. */
 export function styleColorToHex(styleColor: string): string | null {
   const c = styleColor.trim().toLowerCase()
