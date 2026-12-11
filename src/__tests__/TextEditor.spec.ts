@@ -246,4 +246,56 @@ describe('TextEditor — вставка с форматированием', () =
     expect(editor.innerHTML).toBe('a<br>b')
     wrapper.unmount()
   })
+
+  it('применяет tagged-формат, даже если text/html — HTML-экранированная копия', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    // Браузер часто кладёт в text/html HTML-экранированную копию текста:
+    // формат редактора (<#cf4>…</color>) должен примениться, а не остаться текстом.
+    dispatchPaste(editor, {
+      html: '&lt;#cf4&gt;вроде, если скопировать текст этот, то он скопируется с кодом&lt;/color&gt;',
+      text: '<#cf4>вроде, если скопировать текст этот, то он скопируется с кодом</color>',
+    })
+    await wrapper.vm.$nextTick()
+
+    const span = editor.querySelector('span')
+    expect(span).not.toBeNull()
+    expect(styleColorToHex(span?.style.color ?? '')).toBe('#ccff44')
+    expect(editor.textContent).toBe('вроде, если скопировать текст этот, то он скопируется с кодом')
+    wrapper.unmount()
+  })
+
+  it('полная замена выделения: старая цветовая обёртка не оборачивает вставленный текст', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    // Старое содержимое — цветной текст (результат вставки <#cf4>…</color>).
+    editor.innerHTML = '<span style="color: rgb(204, 255, 68)">старый текст</span>'
+
+    // Выделен весь текст: как при растянутом выделении мышью, обе границы
+    // выделения — внутри текстового узла, который лежит внутри span.
+    const textNode = editor.querySelector('span')?.firstChild
+    const sel = window.getSelection()
+    const range = document.createRange()
+    range.setStart(textNode as Node, 0)
+    range.setEnd(textNode as Node, textNode?.textContent?.length ?? 0)
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    dispatchPaste(editor, { text: 'новый текст\n<#fff>белый</color>' })
+    await wrapper.vm.$nextTick()
+
+    // Вставка полностью заменяет выделение: обёртка старого цвета не должна
+    // остаться и оборачивать новый контент (иначе «остался цвет с предыдущего
+    // сообщения»).
+    const colors = [...editor.querySelectorAll('span')].map((s) =>
+      styleColorToHex((s as HTMLElement).style.color),
+    )
+    expect(colors).toEqual(['#ffffff'])
+    // Белая обёртка — прямой потомок редактора, а не вложенная в старую span.
+    expect(editor.querySelector('span')?.parentElement).toBe(editor)
+    expect(editor.textContent).toBe('новый текстбелый')
+    wrapper.unmount()
+  })
 })

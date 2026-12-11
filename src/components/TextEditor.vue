@@ -11,9 +11,10 @@ import {
   closestColoredSpan,
   toggleTag,
   toggleColor as applyColorToggle,
+  unwrapFullyCoveredWrappers,
 } from './editorFormat'
 import { copyToClipboard, serializeEditor } from './editorCopy'
-import { normalizePastedHtml, parseTaggedString } from './editorPaste'
+import { looksLikeTaggedFormat, normalizePastedHtml, parseTaggedString } from './editorPaste'
 
 /**
  * WYSIWYG-редактор (Этап 2).
@@ -186,6 +187,11 @@ function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFragment):
   if (existing && editor.contains(existing.commonAncestorContainer)) {
     // Замещаем текущее выделение вставляемым содержимым.
     range = existing.cloneRange()
+    // Обёртки старого форматирования, целиком покрытые выделением, снимаем до
+    // удаления содержимого: иначе они останутся пустыми и обернут ВЕСЬ
+    // вставляемый контент, унаследовав форматирование удалённого текста
+    // (например, цвет предыдущего сообщения).
+    unwrapFullyCoveredWrappers(editor, range)
     range.deleteContents()
   } else {
     // Выделения внутри окна нет — вставляем в самый конец.
@@ -213,10 +219,12 @@ function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFragment):
 /**
  * Обработчик вставки (paste). Предотвращает стандартную вставку браузера и
  * сам приводит содержимое буфера к модели редактора:
- *  - text/html (Word, веб-страницы) → normalizePastedHtml: остаются только
+ *  - tagged-формат кнопки «Копировать» (text/plain с <b>/<#fff>…</color>) имеет
+ *    приоритет: браузеры часто кладут в text/html HTML-экранированную копию
+ *    текста, из-за чего форматирование терялось бы → parseTaggedString;
+ *  - иначе text/html (Word, веб-страницы) → normalizePastedHtml: остаются только
  *    <b>/<i>/<s>/<u> и цвет, всё остальное отбрасывается;
- *  - text/plain → parseTaggedString: поддерживает как обычный текст (с
- *    переносами строк), так и tagged-формат кнопки «Копировать».
+ *  - иначе text/plain → parseTaggedString: обычный текст (с переносами строк).
  */
 function onPaste(event: ClipboardEvent): void {
   const editor = editorRef.value
@@ -229,9 +237,12 @@ function onPaste(event: ClipboardEvent): void {
   const html = data.getData('text/html')
   const text = data.getData('text/plain')
 
-  const fragment = html.trim() !== ''
-    ? normalizePastedHtml(html)
-    : parseTaggedString(text)
+  // Tagged-формат редактора приоритетнее text/html: браузеры кладут в text/html
+  // HTML-экранированную копию текста, и <#cf4>…</color> отобразилось бы как текст.
+  const fragment =
+    html.trim() !== '' && !looksLikeTaggedFormat(text)
+      ? normalizePastedHtml(html)
+      : parseTaggedString(text)
 
   insertFragmentAtCaret(editor, fragment)
   updateActiveFormats()

@@ -201,6 +201,117 @@ export function unwrap(el: HTMLElement): Range {
   return range
 }
 
+/** Покрывает ли range всё содержимое элемента el (включая пустой el). */
+function rangeCoversNodeContents(range: Range, el: HTMLElement): boolean {
+  // Собираем текстовые узлы содержимого el в порядке документа.
+  const textNodes: Text[] = []
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) textNodes.push(walker.currentNode as Text)
+  // Пустая обёртка (без текста) — безопасно снимать.
+  if (textNodes.length === 0) return true
+
+  // el полностью покрыто, если range начинается не позже начала ПЕРВОГО и
+  // заканчивается не раньше конца ПОСЛЕДНЕГО текстового узла. Промежуточные
+  // узлы лежат между ними в порядке документа, а range — связная область,
+  // поэтому покрытие первого и последнего покрывает и все остальные.
+  //
+  // ВАЖНО: сравниваем на уровне ТЕКСТОВЫХ узлов, а не element-границ
+  // selectNodeContents. Граница (el, 0) «перед первым ребёнком» строго раньше
+  // (textNode, 0) «внутри текста», хотя контент один и тот же — из-за этого
+  // наивная проверка через selectNodeContents давала ложный «не покрыто».
+  const first = textNodes[0]!
+  const last = textNodes[textNodes.length - 1]!
+
+  const startProbe = document.createRange()
+  startProbe.setStart(first, 0)
+  const endProbe = document.createRange()
+  endProbe.setEnd(last, (last.data ?? '').length)
+
+  // Сравниваем только однотипные границы (start↔start, end↔end): перекрёстные
+  // константы в jsdom ведут себя нестандартно (см. комментарий в
+  // rangeIntersectsNode).
+  return (
+    range.compareBoundaryPoints(Range.START_TO_START, startProbe) <= 0 &&
+    range.compareBoundaryPoints(Range.END_TO_END, endProbe) >= 0
+  )
+}
+
+/**
+ * Снимает (unwrap) обёртки-предков, целиком покрытые выделением.
+ *
+ * Вызывается ПЕРЕД заменой выделения (range.deleteContents): иначе такие
+ * обёртки остаются в DOM пустыми и оборачивают вставляемый контент, который
+ * приходит со своей форматизацией, — получается «наследие» старого
+ * форматирования (например, цвет предыдущего сообщения оборачивает весь новый
+ * текст). Границы выделения при этом ссылаются на те же текстовые узлы, что
+ * перемещаются наверх, поэтому точка вставки оказывается уже вне снятых
+ * обёрток.
+ *
+ * Обёртки, покрытые лишь частично, не трогаются — остаток текста сохраняет
+ * своё форматирование. Сами граничные контейнеры выделения не снимаются: это
+ * точка вставки, их удаление «потеряло» бы каретку. Для вырожденного выделения
+ * (каретка, collapsed) ничего не делается — вставка в каретке наследует
+ * форматирование окружения.
+ */
+export function unwrapFullyCoveredWrappers(editor: HTMLElement, range: Range): void {
+  if (range.collapsed) return
+
+  // Сохраняем границы до мутаций: при unwrap узлы перемещаются наверх, а jsdom
+  // «схлопывает» любой range, ссылающийся на перемещённый узел (границы уезжают
+  // в родителя и схлопываются). После обёрток восстанавливаем границы по тем же
+  // ссылкам на узлы — они остаются в документе, просто на уровень выше.
+  const startNode = range.startContainer
+  const startOff = range.startOffset
+  const endNode = range.endContainer
+  const endOff = range.endOffset
+
+  // Кандидаты — строгие предки граничных контейнеров выделения внутри editor.
+  const candidates = new Set<HTMLElement>()
+  for (const container of [range.startContainer, range.endContainer]) {
+    if (!editor.contains(container)) continue
+    let el = container.parentElement
+    while (el && el !== editor) {
+      candidates.add(el)
+      el = el.parentElement
+    }
+  }
+
+  // От ближних к дальним: unwrap перемещает содержимое, но границы выделения
+  // ссылаются на те же узлы, поэтому проверка покрытия остаётся валидной.
+  const depth = (el: HTMLElement): number => {
+    let d = 0
+    let p = el.parentElement
+    while (p && p !== editor) {
+      d += 1
+      p = p.parentElement
+    }
+    return d
+  }
+  const ordered = [...candidates].sort((a, b) => depth(b) - depth(a))
+
+  // Восстановление границ по сохранённым ссылкам: узлы не удалены, а
+  // перемещены наверх, поэтому те же ссылки остаются валидными.
+  const restore = (): void => {
+    if (editor.contains(startNode) && editor.contains(endNode)) {
+      range.setStart(startNode, startOff)
+      range.setEnd(endNode, endOff)
+    }
+  }
+
+  for (const el of ordered) {
+    if (!editor.contains(el)) continue
+    if (rangeCoversNodeContents(range, el)) {
+      unwrap(el)
+      // jsdom схлопывает range при перемещении узлов — восстанавливаем границы,
+      // иначе проверка покрытия следующего обёртка и последующий
+      // deleteContents отработают по схлопнутому range.
+      restore()
+    }
+  }
+
+  restore()
+}
+
 /** Оборачивает содержимое range в новый элемент el. */
 export function applyWrap(range: Range, el: HTMLElement): Range {
   const contents = range.extractContents()
