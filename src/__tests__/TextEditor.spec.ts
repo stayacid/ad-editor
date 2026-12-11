@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 
 import TextEditor from '../components/TextEditor.vue'
+import { styleColorToHex } from '../components/editorFormat'
 
 // TextEditor использует <el-color-picker> и ElMessage из Element Plus.
 const mountEditor = () =>
@@ -25,6 +26,28 @@ function mockClipboard(writeText: WriteText): Mock<WriteText> {
     value: { writeText: fn },
   })
   return fn
+}
+
+/**
+ * Симулирует событие paste с заданным содержимым буфера обмена.
+ * jsdom не поддерживает clipboardData в конструкторе ClipboardEvent,
+ * поэтому подменяем свойство объекта события.
+ */
+function dispatchPaste(
+  editor: HTMLElement,
+  data: { html?: string; text?: string },
+): void {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      getData: (type: string): string => {
+        if (type === 'text/html') return data.html ?? ''
+        if (type === 'text/plain') return data.text ?? ''
+        return ''
+      },
+    },
+  })
+  editor.dispatchEvent(event)
 }
 
 beforeEach(() => {
@@ -141,6 +164,86 @@ describe('TextEditor — кнопка «Очистить»', () => {
     await flushPromises()
 
     expect(editor.innerHTML).toBe('текст')
+    wrapper.unmount()
+  })
+})
+
+describe('TextEditor — вставка с форматированием', () => {
+  it('вставляет rich-HTML: <strong> → <b>, сохраняет цвет', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    dispatchPaste(editor, {
+      html: '<strong>важно</strong> и <span style="color: rgb(255, 0, 0)">красное</span>',
+    })
+    await wrapper.vm.$nextTick()
+
+    expect(editor.querySelector('b')?.textContent).toBe('важно')
+    expect(editor.querySelector('strong')).toBeNull()
+    const span = editor.querySelector('span')
+    expect(span).not.toBeNull()
+    expect(styleColorToHex(span?.style.color ?? '')).toBe('#ff0000')
+    wrapper.unmount()
+  })
+
+  it('вставляет tagged-строку из text/plain', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    dispatchPaste(editor, { text: '<b>важно</b> <#f00>красное</color>' })
+    await wrapper.vm.$nextTick()
+
+    expect(editor.querySelector('b')?.textContent).toBe('важно')
+    const span = editor.querySelector('span')
+    expect(span).not.toBeNull()
+    expect(styleColorToHex(span?.style.color ?? '')).toBe('#ff0000')
+    wrapper.unmount()
+  })
+
+  it('приоритет text/html над text/plain', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    dispatchPaste(editor, { html: '<em>html</em>', text: 'plain' })
+    await wrapper.vm.$nextTick()
+
+    expect(editor.querySelector('i')?.textContent).toBe('html')
+    expect(editor.textContent).not.toContain('plain')
+    wrapper.unmount()
+  })
+
+  it('вставляет в конец окна при отсутствии выделения', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = 'начало '
+
+    dispatchPaste(editor, { text: 'конец' })
+    await wrapper.vm.$nextTick()
+
+    expect(editor.textContent).toBe('начало конец')
+    wrapper.unmount()
+  })
+
+  it('отбрасывает <script> при вставке', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    dispatchPaste(editor, { html: '<script>alert(1)</script>текст' })
+    await wrapper.vm.$nextTick()
+
+    expect(editor.textContent).toBe('текст')
+    expect(editor.querySelector('script')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('сохраняет переносы строк из HTML', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    dispatchPaste(editor, { html: '<p>a</p><p>b</p>' })
+    await wrapper.vm.$nextTick()
+
+    expect(editor.innerHTML).toBe('a<br>b')
     wrapper.unmount()
   })
 })

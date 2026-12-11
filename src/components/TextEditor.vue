@@ -13,6 +13,7 @@ import {
   toggleColor as applyColorToggle,
 } from './editorFormat'
 import { copyToClipboard, serializeEditor } from './editorCopy'
+import { normalizePastedHtml, parseTaggedString } from './editorPaste'
 
 /**
  * WYSIWYG-редактор (Этап 2).
@@ -166,6 +167,76 @@ function onSelectionChange(): void {
   updateActiveFormats()
 }
 
+/* ---------- вставка с форматированием ---------- */
+
+/**
+ * Вставляет DOM-фрагмент в позицию каретки (или в конец окна, если выделения
+ * внутри редактора нет), затем ставит каретку сразу после вставленного
+ * содержимого. Используется обработчиком paste.
+ */
+function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFragment): void {
+  const sel = window.getSelection()
+  if (!sel) {
+    editor.appendChild(fragment)
+    return
+  }
+
+  let range: Range
+  const existing = sel.rangeCount > 0 ? sel.getRangeAt(0) : null
+  if (existing && editor.contains(existing.commonAncestorContainer)) {
+    // Замещаем текущее выделение вставляемым содержимым.
+    range = existing.cloneRange()
+    range.deleteContents()
+  } else {
+    // Выделения внутри окна нет — вставляем в самый конец.
+    range = document.createRange()
+    range.selectNodeContents(editor)
+    range.collapse(false)
+  }
+
+  const lastInserted = fragment.lastChild
+  range.insertNode(fragment)
+
+  // Каретка — сразу после вставленного содержимого.
+  const caret = document.createRange()
+  if (lastInserted) {
+    caret.setStartAfter(lastInserted)
+  } else {
+    caret.selectNodeContents(editor)
+    caret.collapse(false)
+  }
+  editor.focus({ preventScroll: true })
+  sel.removeAllRanges()
+  sel.addRange(caret)
+}
+
+/**
+ * Обработчик вставки (paste). Предотвращает стандартную вставку браузера и
+ * сам приводит содержимое буфера к модели редактора:
+ *  - text/html (Word, веб-страницы) → normalizePastedHtml: остаются только
+ *    <b>/<i>/<s>/<u> и цвет, всё остальное отбрасывается;
+ *  - text/plain → parseTaggedString: поддерживает как обычный текст (с
+ *    переносами строк), так и tagged-формат кнопки «Копировать».
+ */
+function onPaste(event: ClipboardEvent): void {
+  const editor = editorRef.value
+  if (!editor) return
+  event.preventDefault()
+
+  const data = event.clipboardData
+  if (!data) return
+
+  const html = data.getData('text/html')
+  const text = data.getData('text/plain')
+
+  const fragment = html.trim() !== ''
+    ? normalizePastedHtml(html)
+    : parseTaggedString(text)
+
+  insertFragmentAtCaret(editor, fragment)
+  updateActiveFormats()
+}
+
 /* ---------- копирование (Этап 3) ---------- */
 
 const copying = ref(false)
@@ -225,107 +296,56 @@ onBeforeUnmount(() => {
     <!-- Тулбар -->
     <div class="editor-toolbar" role="toolbar" aria-label="Форматирование текста">
       <div class="toolbar-group">
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ active: activeFormats.bold }"
-          :aria-pressed="activeFormats.bold"
-          title="Жирный (Ctrl+B)"
-          @mousedown.prevent
-          @click="toggleFormat('bold')"
-        >
+        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.bold }"
+          :aria-pressed="activeFormats.bold" title="Жирный (Ctrl+B)" @mousedown.prevent @click="toggleFormat('bold')">
           <span class="toolbar-btn-text">B</span>
         </button>
 
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ active: activeFormats.italic }"
-          :aria-pressed="activeFormats.italic"
-          title="Курсив (Ctrl+I)"
-          @mousedown.prevent
-          @click="toggleFormat('italic')"
-        >
+        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.italic }"
+          :aria-pressed="activeFormats.italic" title="Курсив (Ctrl+I)" @mousedown.prevent
+          @click="toggleFormat('italic')">
           <span class="toolbar-btn-text toolbar-btn-text--italic">I</span>
         </button>
 
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ active: activeFormats.strike }"
-          :aria-pressed="activeFormats.strike"
-          title="Зачёркнутый"
-          @mousedown.prevent
-          @click="toggleFormat('strike')"
-        >
+        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.strike }"
+          :aria-pressed="activeFormats.strike" title="Зачёркнутый" @mousedown.prevent @click="toggleFormat('strike')">
           <span class="toolbar-btn-text toolbar-btn-text--strike">S</span>
         </button>
 
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ active: activeFormats.underline }"
-          :aria-pressed="activeFormats.underline"
-          title="Подчёркнутый (Ctrl+U)"
-          @mousedown.prevent
-          @click="toggleFormat('underline')"
-        >
+        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.underline }"
+          :aria-pressed="activeFormats.underline" title="Подчёркнутый (Ctrl+U)" @mousedown.prevent
+          @click="toggleFormat('underline')">
           <span class="toolbar-btn-text toolbar-btn-text--underline">U</span>
         </button>
       </div>
 
       <div class="toolbar-group toolbar-group-color">
         <el-color-picker v-model="selectedColor" title="Цвет текста" aria-label="Цвет текста" />
-        <button
-          type="button"
-          class="toolbar-btn apply-color-btn"
-          title="Применить цвет к выделенному тексту"
-          @mousedown.prevent
-          @click="toggleColor"
-        >
+        <button type="button" class="toolbar-btn apply-color-btn" title="Применить цвет к выделенному тексту"
+          @mousedown.prevent @click="toggleColor">
           Применить
         </button>
       </div>
     </div>
 
     <!-- Окно ввода -->
-    <div
-      ref="editorRef"
-      class="editor-content"
-      contenteditable="true"
-      data-placeholder="Введите текст…"
-      @input="onEditorInput"
-      @mouseup="updateActiveFormats"
-      @keyup="updateActiveFormats"
-      @keydown="onEditorKeydown"
-    ></div>
+    <div ref="editorRef" class="editor-content" contenteditable="true" data-placeholder="Введите текст…"
+      @input="onEditorInput" @paste="onPaste" @mouseup="updateActiveFormats" @keyup="updateActiveFormats"
+      @keydown="onEditorKeydown">
+    </div>
 
     <!-- Кнопки под окном ввода (Этап 3) -->
     <div class="editor-footer">
-      <el-popover
-        v-model:visible="clearConfirmVisible"
-        placement="top"
-        :width="220"
-        trigger="click"
-      >
+      <el-popover v-model:visible="clearConfirmVisible" placement="top" :width="220" trigger="click">
         <template #reference>
-          <button
-            type="button"
-            class="clear-btn"
-            :disabled="isEmpty"
-            title="Очистить окно ввода"
-          >
+          <button type="button" class="clear-btn" :disabled="isEmpty" title="Очистить окно ввода">
             Очистить
           </button>
         </template>
         <div class="clear-confirm">
           <p class="clear-confirm-text">Очистить?</p>
           <div class="clear-confirm-actions">
-            <button
-              type="button"
-              class="clear-confirm-cancel"
-              @click="clearConfirmVisible = false"
-            >
+            <button type="button" class="clear-confirm-cancel" @click="clearConfirmVisible = false">
               Нет
             </button>
             <button type="button" class="clear-confirm-ok" @click="onClearConfirm">
@@ -335,13 +355,8 @@ onBeforeUnmount(() => {
         </div>
       </el-popover>
 
-      <button
-        type="button"
-        class="copy-btn"
-        :disabled="copying || isEmpty"
-        title="Скопировать текст с тегами"
-        @click="onCopyClick"
-      >
+      <button type="button" class="copy-btn" :disabled="copying || isEmpty" title="Скопировать текст с тегами"
+        @click="onCopyClick">
         <span class="copy-btn-icon" aria-hidden="true">⧉</span>
         Копировать
       </button>
@@ -370,19 +385,19 @@ onBeforeUnmount(() => {
 
 .toolbar-group {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.375rem;
 }
 
 .toolbar-group-color {
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.5rem;
 }
 
 .toolbar-btn {
-  padding: 0.375rem 0.5rem;
+  padding: 0.5rem 0.75rem;
   background: var(--panel-hover);
   border: 1px solid var(--border);
-  border-radius: 0.375rem;
+  border-radius: 0.5rem;
   color: var(--text);
   font-weight: 500;
   cursor: pointer;
@@ -392,7 +407,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 2rem;
+  min-width: 2.5rem;
+  /* ~40px тач-таргет */
+  min-height: 2.5rem;
 }
 
 .toolbar-btn:hover {
@@ -407,7 +424,7 @@ onBeforeUnmount(() => {
 }
 
 .toolbar-btn-text {
-  font-size: 0.875rem;
+  font-size: 1rem;
   line-height: 1;
 }
 
@@ -425,9 +442,15 @@ onBeforeUnmount(() => {
 }
 
 .apply-color-btn {
-  padding: 0.375rem 0.625rem;
-  font-size: 0.8125rem;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.875rem;
   white-space: nowrap;
+}
+
+/* Color Picker — крупнее под тач (по умолчанию 32px). */
+.toolbar-group-color :deep(.el-color-picker) {
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 .editor-content {
@@ -469,7 +492,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
-  min-height: 44px; /* тач-таргет */
+  min-height: 44px;
+  /* тач-таргет */
   padding: 0.5rem 1rem;
   background: var(--accent);
   border: 1px solid var(--accent);
@@ -503,7 +527,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px; /* тач-таргет */
+  min-height: 44px;
+  /* тач-таргет */
   padding: 0.5rem 1rem;
   background: transparent;
   border: 1px solid var(--border);
