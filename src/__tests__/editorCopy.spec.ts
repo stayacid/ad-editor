@@ -106,6 +106,48 @@ describe('serializeEditor — цвет', () => {
   })
 })
 
+/* ---------- serializeEditor: ссылки на серверы (Этап 4б) ---------- */
+
+describe('serializeEditor — ссылки на серверы', () => {
+  it('server-link сериализуется в <link=500&500&{N}>…</link>', () => {
+    const editor = makeEditor(
+      '<server-link data-server="97">[ССЫЛКА НА 97 СЕРВЕР]</server-link>',
+    )
+    expect(serializeEditor(editor)).toBe('<link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link>')
+  })
+
+  it('ссылка с другим номером сервера', () => {
+    const editor = makeEditor(
+      '<server-link data-server="111">[ССЫЛКА НА 111 СЕРВЕР]</server-link>',
+    )
+    expect(serializeEditor(editor)).toBe('<link=500&500&111>[ССЫЛКА НА 111 СЕРВЕР]</link>')
+  })
+
+  it('ссылка в потоке текста', () => {
+    const editor = makeEditor(
+      'до <server-link data-server="100">[ССЫЛКА НА 100 СЕРВЕР]</server-link> после',
+    )
+    expect(serializeEditor(editor)).toBe(
+      'до <link=500&500&100>[ССЫЛКА НА 100 СЕРВЕР]</link> после',
+    )
+  })
+
+  it('содержимое ссылки сериализуется рекурсивно (вложенное форматирование)', () => {
+    const editor = makeEditor('<server-link data-server="98"><b>текст</b></server-link>')
+    expect(serializeEditor(editor)).toBe('<link=500&500&98><b>текст</b></link>')
+  })
+
+  it('пустая ссылка не сериализуется (как и пустые обёртки)', () => {
+    const editor = makeEditor('<server-link data-server="97"></server-link>текст')
+    expect(serializeEditor(editor)).toBe('текст')
+  })
+
+  it('ссылка без data-server деградирует до простого текста', () => {
+    const editor = makeEditor('<server-link>просто текст</server-link>')
+    expect(serializeEditor(editor)).toBe('просто текст')
+  })
+})
+
 /* ---------- serializeEditor: переносы строк ---------- */
 
 describe('serializeEditor — переносы строк', () => {

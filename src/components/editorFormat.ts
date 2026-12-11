@@ -14,6 +14,8 @@
  *    того же формата внутри неё схлопываются — <b><b>…</b></b> не накапливается.
  */
 
+import { isServerLink } from './editorLink'
+
 export const TAG_BY_FORMAT = {
   bold: 'B',
   italic: 'I',
@@ -136,6 +138,10 @@ function rangeIntersectsNode(range: Range, node: Node): boolean {
 }
 
 export function sameFormat(a: Element, b: Element): boolean {
+  // Ссылки на серверы (Этап 4б) никогда не склеиваются: они несут номер
+  // сервера в атрибуте data-server, и слияние двух ссылок (или ссылки с
+  // другим элементом) исказило бы содержимое.
+  if (isServerLink(a) || isServerLink(b)) return false
   if (a.tagName !== b.tagName) return false
   const styleOf = (el: Element) =>
     el instanceof HTMLElement ? el.style.cssText : ''

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { serializeEditor } from '../components/editorCopy'
 import { styleColorToHex } from '../components/editorFormat'
-import { normalizePastedHtml, parseTaggedString } from '../components/editorPaste'
+import { normalizePastedHtml, looksLikeTaggedFormat, parseTaggedString } from '../components/editorPaste'
 
 /* ---------- тестовые утилиты ---------- */
 
@@ -69,6 +69,74 @@ describe('parseTaggedString — цвет', () => {
     expect(b).not.toBeNull()
     expect(b?.textContent).toBe('красный жирный')
     expect(span?.contains(b)).toBe(true)
+  })
+})
+
+describe('parseTaggedString — ссылки на серверы (Этап 4б)', () => {
+  it('<link=500&500&97>…</link> → server-link с data-server', () => {
+    const c = toContainer(parseTaggedString('<link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link>'))
+    const link = c.querySelector('server-link')
+    expect(link).not.toBeNull()
+    expect(link?.getAttribute('data-server')).toBe('97')
+    expect(link?.textContent).toBe('[ССЫЛКА НА 97 СЕРВЕР]')
+  })
+
+  it('round-trip: serializeEditor(parseTaggedString(s)) === s', () => {
+    const s = 'текст <link=500&500&105>[ССЫЛКА НА 105 СЕРВЕР]</link> хвост'
+    const c = toContainer(parseTaggedString(s))
+    expect(serializeEditor(c)).toBe(s)
+  })
+
+  it('несколько ссылок в строке сохраняют номера', () => {
+    const c = toContainer(
+      parseTaggedString('<link=500&500&97>a</link> и <link=500&500&98>b</link>'),
+    )
+    const links = c.querySelectorAll('server-link')
+    expect(links).toHaveLength(2)
+    expect(links[0]?.getAttribute('data-server')).toBe('97')
+    expect(links[1]?.getAttribute('data-server')).toBe('98')
+  })
+
+  it('формат внутри ссылки переживает round-trip', () => {
+    const s = '<link=500&500&97><b>текст</b></link>'
+    const c = toContainer(parseTaggedString(s))
+    expect(c.querySelector('server-link > b')?.textContent).toBe('текст')
+    expect(serializeEditor(c)).toBe(s)
+  })
+
+  it('ссылка внутри формата переживает round-trip', () => {
+    const s = '<b><link=500&500&98>[ССЫЛКА НА 98 СЕРВЕР]</link></b>'
+    const c = toContainer(parseTaggedString(s))
+    expect(c.querySelector('b > server-link')).not.toBeNull()
+    expect(serializeEditor(c)).toBe(s)
+  })
+
+  it('ссылка и цвет в одной строке', () => {
+    const c = toContainer(
+      parseTaggedString('<#f00>красный</color> <link=500&500&99>[ССЫЛКА НА 99 СЕРВЕР]</link>'),
+    )
+    expect(c.querySelector('span')?.textContent).toBe('красный')
+    expect(c.querySelector('server-link')?.getAttribute('data-server')).toBe('99')
+  })
+
+  it('<link=…&abc> не считается ссылкой — тег остаётся текстом', () => {
+    // Невалидный открывающий тег остаётся текстом; «осиротевший» </link>
+    // отбрасывается — как и </b> без открывающего тега.
+    const c = toContainer(parseTaggedString('<link=500&500&abc>x</link>'))
+    expect(c.querySelector('server-link')).toBeNull()
+    expect(c.textContent).toBe('<link=500&500&abc>x')
+  })
+
+  it('неизвестный тег внутри ссылки не ломает её закрытие', () => {
+    const c = toContainer(parseTaggedString('<link=500&500&97><foo>текст</foo></link>'))
+    const link = c.querySelector('server-link')
+    expect(link?.getAttribute('data-server')).toBe('97')
+    expect(link?.textContent).toBe('<foo>текст</foo>')
+  })
+
+  it('looksLikeTaggedFormat распознаёт тег ссылки', () => {
+    expect(looksLikeTaggedFormat('<link=500&500&97>x</link>')).toBe(true)
+    expect(looksLikeTaggedFormat('обычный текст')).toBe(false)
   })
 })
 

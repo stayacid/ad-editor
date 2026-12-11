@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  mergeWithSiblings,
   normalizeHex,
+  sameFormat,
   shortenHex,
   styleColorToHex,
   toggleTag,
@@ -20,6 +22,12 @@ function makeEditor(html: string): HTMLElement {
 function selectAll(editor: HTMLElement): Range {
   const range = document.createRange()
   range.selectNodeContents(editor)
+  return range
+}
+
+function selectOver(el: Element): Range {
+  const range = document.createRange()
+  range.selectNodeContents(el)
   return range
 }
 
@@ -294,6 +302,54 @@ describe('toggleColor', () => {
     const remaining = editor.querySelector('span')
     expect(remaining).not.toBeNull()
     expect(styleColorToHex(remaining!.style.color)).toBe('#ff0000')
+    expect(editor.textContent).toBe('текст')
+  })
+})
+
+/* ---------- ссылки на серверы: защита от слияния (Этап 4б) ---------- */
+
+describe('sameFormat / mergeWithSiblings — ссылки на серверы', () => {
+  it('sameFormat никогда не склеивает ссылки (даже с собой)', () => {
+    const editor = makeEditor(
+      '<server-link data-server="97">a</server-link><server-link data-server="98">b</server-link><b></b>',
+    )
+    const link = editor.querySelector('server-link')!
+    const b = editor.querySelector('b')!
+    expect(sameFormat(link, link)).toBe(false)
+    expect(sameFormat(link, b)).toBe(false)
+    expect(sameFormat(b, b)).toBe(true)
+  })
+
+  it('две соседние ссылки не склеиваются mergeWithSiblings', () => {
+    const editor = makeEditor(
+      '<server-link data-server="97">a</server-link><server-link data-server="98">b</server-link>',
+    )
+    const links = editor.querySelectorAll('server-link')
+    mergeWithSiblings(links[1]!)
+    expect(editor.querySelectorAll('server-link')).toHaveLength(2)
+    expect(links[0]!.getAttribute('data-server')).toBe('97')
+    expect(links[1]!.getAttribute('data-server')).toBe('98')
+  })
+
+  it('снятие format-обёртки не склеивает стоящие рядом ссылки', () => {
+    // Контрпример из плана: при unwrap <b> ссылки становятся соседями —
+    // слияние исказило бы номер сервера.
+    const editor = makeEditor(
+      '<b><server-link data-server="97">a</server-link><server-link data-server="98">b</server-link></b>',
+    )
+    toggleTag(editor, selectAll(editor), 'B')
+    expect(editor.querySelector('b')).toBeNull()
+    expect(editor.querySelectorAll('server-link')).toHaveLength(2)
+    expect(editor.textContent).toBe('ab')
+  })
+
+  it('форматирование внутри ссылки не разрушает её', () => {
+    const editor = makeEditor('<server-link data-server="97">текст</server-link>')
+    const link = editor.querySelector('server-link')!
+    toggleTag(editor, selectOver(link), 'B')
+    expect(editor.querySelector('server-link')?.getAttribute('data-server')).toBe('97')
+    expect(editor.querySelector('server-link > b')?.textContent).toBe('текст')
+    // Round-trip: сериализация сохраняет ссылку с вложенным форматом.
     expect(editor.textContent).toBe('текст')
   })
 })

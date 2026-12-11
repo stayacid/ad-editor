@@ -2,8 +2,9 @@
  * Копирование текста из WYSIWYG-редактора (Этап 3 плана).
  *
  * serializeEditor — сериализация DOM-содержимого окна ввода в tagged-строку:
- *   <b>…</b>, <i>…</i>, <s>…</s>, <u>…</u> и цвет текста вида <#fff>…</color>
- *   (трёхзначный hex — формат из плана). Функция не зависит от Vue и от
+ *   <b>…</b>, <i>…</i>, <s>…</s>, <u>…</u>, цвет текста вида <#fff>…</color>
+ *   (трёхзначный hex — формат из плана) и ссылки на серверы вида
+ *   <link=500&500&{N}>…</link> (Этап 4б). Функция не зависит от Vue и от
  *   window.getSelection, поэтому покрыта тестами (editorCopy.spec.ts).
  *
  * copyToClipboard — navigator.clipboard.writeText с fallback на
@@ -12,6 +13,7 @@
  */
 
 import { shortenHex, styleColorToHex } from './editorFormat'
+import { SERVER_ATTR, serverLinkOpenTag } from './editorLink'
 
 /** Блочные элементы: граница блока сериализуется как перевод строки. */
 const BLOCK_TAGS = new Set([
@@ -56,6 +58,15 @@ function serializeNode(node: Node): string {
       return inner === '' ? '' : `<s>${inner}</s>`
     case 'U':
       return inner === '' ? '' : `<u>${inner}</u>`
+    case 'SERVER-LINK': {
+      // Ссылка на сервер (Этап 4б): <link=500&500&{N}>…</link>. Содержимое
+      // сериализуется рекурсивно — обычно это простой текст «[ССЫЛКА НА {N}
+      // СЕРВЕР]». Пустую ссылку не сериализуем (как и пустые обёртки), а без
+      // атрибута data-server деградируем до простого текста.
+      const server = node.getAttribute(SERVER_ATTR)
+      if (server === null) return inner
+      return inner === '' ? '' : `${serverLinkOpenTag(server)}${inner}</link>`
+    }
     case 'SPAN': {
       // Цвет сериализуется только если у span реально есть color.
       const hex = node.style.color ? styleColorToHex(node.style.color) : null

@@ -1,54 +1,49 @@
-# vue-project
+# ad-editor
 
-This template should help get you started developing with Vue 3 in Vite.
+WYSIWYG-редактор текста для игры **Z Route Redemption**.
 
-## Recommended IDE Setup
+Пользователь форматирует текст (жирный/курсив/зачёркнутый/подчёркнутый + цвет),
+вставляет ссылки на серверы (97–111) и копирует результат в буфер обмена в виде
+**tagged-строки** с тегами — её можно вставить в чат игры. Без бэкенда: статический
+сайт для GitHub Pages.
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
+## Возможности
 
-## Recommended Browser Setup
+- Форматирование: `B` / `I` / `S` / `U` + выбор цвета (3-символьный hex, `#fff`).
+- Ссылки на серверы: селект в тулбаре (числа 97–111), при выборе вставляется
+  `<link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link>`; в окне ввода — просто текст.
+- Кнопка «Копировать» — tagged-строка в буфер обмена (+ toast-подтверждение).
+- Вставка из буфера: tagged-формат парсится обратно в форматирование и ссылки.
+- Mobile-first layout, тёмная тема.
 
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
+## Формат копирования (tagged-строка)
 
-## Type Support for `.vue` Imports in TS
+| Что | Тег |
+|---|---|
+| Жирный / курсив / зачёркнутый / подчёркнутый | `<b>…</b>`, `<i>…</i>`, `<s>…</s>`, `<u>…</u>` |
+| Цвет | `<#fff>Текст</color>` |
+| Ссылка на сервер N (97–111) | `<link=500&500&N>[ССЫЛКА НА N СЕРВЕР]</link>` |
+| Перенос строки | `\n` |
 
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
-
-```sh
-yarn
-```
-
-### Compile and Hot-Reload for Development
+## Команды
 
 ```sh
-yarn dev
+yarn install     # установка зависимостей
+yarn dev         # dev-сервер
+yarn build       # type-check (vue-tsc) + vite build
+yarn test:unit   # юнит-тесты (Vitest; добавить --run для разового прогона)
+yarn lint        # oxlint + eslint
+yarn format      # prettier
 ```
 
-### Type-Check, Compile and Minify for Production
+## Документация
 
-```sh
-yarn build
-```
+- [PLAN.md](PLAN.md) — план работ по этапам (источник требований).
+- [CONTEXT.md](CONTEXT.md) — состояние проекта, предметная модель, подводные камни.
 
-### Run Unit Tests with [Vitest](https://vitest.dev/)
+## Стек
 
-```sh
-yarn test:unit
-```
-
-### Lint with [ESLint](https://eslint.org/)
-
-```sh
-yarn lint
-```
+Vue 3 (`<script setup>`) + TypeScript + Vite + Element Plus (тёмная тема),
+тесты — Vitest + jsdom + @vue/test-utils. Логика форматирования/сериализации
+вынесена в чистые модули (`src/components/editorFormat.ts`, `editorCopy.ts`,
+`editorPaste.ts`, `editorLink.ts`) и покрыта тестами.

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElOption, ElSelect } from 'element-plus'
 
 import TextEditor from '../components/TextEditor.vue'
 import { styleColorToHex } from '../components/editorFormat'
@@ -296,6 +296,214 @@ describe('TextEditor — вставка с форматированием', () =
     // Белая обёртка — прямой потомок редактора, а не вложенная в старую span.
     expect(editor.querySelector('span')?.parentElement).toBe(editor)
     expect(editor.textContent).toBe('новый текстбелый')
+    wrapper.unmount()
+  })
+})
+
+describe('TextEditor — селект серверов (Этап 4б)', () => {
+  /** Эмулирует открытие дропдауна и выбор сервера в <el-select>. */
+  function pickServer(wrapper: ReturnType<typeof mountEditor>, server: number): void {
+    const select = wrapper.findComponent(ElSelect)
+    select.vm.$emit('visible-change', true)
+    select.vm.$emit('change', server)
+  }
+
+  it('рендерит селект с серверами 97…111', () => {
+    const wrapper = mountEditor()
+    const select = wrapper.findComponent(ElSelect)
+    expect(select.exists()).toBe(true)
+    expect(select.props('placeholder')).toBe('Сервер')
+
+    const options = wrapper.findAllComponents(ElOption)
+    expect(options).toHaveLength(15)
+    expect(options[0]?.props('label')).toBe('97')
+    expect(options[14]?.props('label')).toBe('111')
+    wrapper.unmount()
+  })
+
+  it('выбор сервера вставляет ссылку в позицию каретки', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    // Каретка в начале окна.
+    const sel = window.getSelection()
+    const range = document.createRange()
+    range.setStart(editor, 0)
+    range.setEnd(editor, 0)
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    pickServer(wrapper, 97)
+    await wrapper.vm.$nextTick()
+
+    const link = editor.querySelector('server-link')
+    expect(link).not.toBeNull()
+    expect(link?.getAttribute('data-server')).toBe('97')
+    expect(link?.textContent).toBe('[ССЫЛКА НА 97 СЕРВЕР]')
+    wrapper.unmount()
+  })
+
+  it('выбор сервера заменяет текущее выделение', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = 'старый'
+
+    const sel = window.getSelection()
+    const range = document.createRange()
+    range.setStart(editor.firstChild as Node, 0)
+    range.setEnd(editor.firstChild as Node, (editor.textContent ?? '').length)
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    pickServer(wrapper, 98)
+    await wrapper.vm.$nextTick()
+
+    expect(editor.querySelector('server-link')?.getAttribute('data-server')).toBe('98')
+    expect(editor.textContent).toBe('[ССЫЛКА НА 98 СЕРВЕР]')
+    wrapper.unmount()
+  })
+
+  it('селект сбрасывается: тот же сервер можно вставить повторно', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    const select = wrapper.findComponent(ElSelect)
+
+    select.vm.$emit('visible-change', true)
+    select.vm.$emit('change', 97)
+    await wrapper.vm.$nextTick()
+
+    // Значение сброшено — плейсхолдер снова виден.
+    expect(select.props('modelValue')).toBeNull()
+
+    // Повторная вставка того же сервера (savedRange уже очищен — вставка
+    // идёт в позицию каретки после первой ссылки).
+    select.vm.$emit('change', 97)
+    await wrapper.vm.$nextTick()
+
+    expect(editor.querySelectorAll('server-link')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('две ссылки подряд не вкладываются: вторая встаёт после первой, а не внутрь неё', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    const select = wrapper.findComponent(ElSelect)
+
+    // Первая ссылка — обычная вставка с сохранённым выделением.
+    const sel = window.getSelection()
+    const range = document.createRange()
+    range.setStart(editor, 0)
+    range.collapse(true)
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    select.vm.$emit('visible-change', true)
+    select.vm.$emit('change', 97)
+    await wrapper.vm.$nextTick()
+
+    // Симуляция Chrome: savedRange не сохранился (change пришёл без
+    // visible-change), onServerSelect вызывает editor.focus(), и браузер
+    // ставит каретку в первую редактируемую позицию — ВНУТРЬ текста
+    // существующей ссылки. jsdom в focus() выделение не меняет, поэтому
+    // каретку внутрь ссылки ставим вручную.
+    const link97 = editor.querySelector('server-link') as HTMLElement
+    const text97 = link97.firstChild as Text
+    const caret = document.createRange()
+    caret.setStart(text97, 0)
+    caret.collapse(true)
+    sel?.removeAllRanges()
+    sel?.addRange(caret)
+
+    select.vm.$emit('change', 98)
+    await wrapper.vm.$nextTick()
+
+    // Обе ссылки — прямые потомки редактора, без вложенности.
+    const links = [...editor.querySelectorAll('server-link')]
+    expect(links).toHaveLength(2)
+    expect(links[0]?.getAttribute('data-server')).toBe('97')
+    expect(links[1]?.getAttribute('data-server')).toBe('98')
+    expect(links[1]?.parentElement).toBe(editor)
+    expect(editor.textContent).toBe('[ССЫЛКА НА 97 СЕРВЕР][ССЫЛКА НА 98 СЕРВЕР]')
+    wrapper.unmount()
+  })
+
+  it('выделение внутри ссылки: новая ссылка встаёт после ссылки, не повреждая её текст', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    editor.innerHTML = '<server-link data-server="97">[ССЫЛКА НА 97 СЕРВЕР]</server-link>'
+    await wrapper.get('.editor-content').trigger('input')
+
+    // Каретка внутри текста ссылки (пользователь кликнул по ссылке перед
+    // открытием селекта — savedRange захватит именно эту позицию).
+    const sel = window.getSelection()
+    const link97 = editor.querySelector('server-link') as HTMLElement
+    const text97 = link97.firstChild as Text
+    const range = document.createRange()
+    range.setStart(text97, 5)
+    range.collapse(true)
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    pickServer(wrapper, 98)
+    await wrapper.vm.$nextTick()
+
+    const links = [...editor.querySelectorAll('server-link')]
+    expect(links).toHaveLength(2)
+    expect(links[0]?.getAttribute('data-server')).toBe('97')
+    expect(links[1]?.getAttribute('data-server')).toBe('98')
+    expect(links[1]?.parentElement).toBe(editor)
+    // Текст исходной ссылки не повреждён вставкой внутрь.
+    expect(link97.textContent).toBe('[ССЫЛКА НА 97 СЕРВЕР]')
+    wrapper.unmount()
+  })
+
+  it('копирование двух последовательных ссылок даёт два соседних тега <link=…>, а не вложенные', async () => {
+    const writeText = mockClipboard(() => Promise.resolve())
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    const select = wrapper.findComponent(ElSelect)
+
+    // Каретка в начале окна.
+    const sel = window.getSelection()
+    const range = document.createRange()
+    range.setStart(editor, 0)
+    range.collapse(true)
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    select.vm.$emit('visible-change', true)
+    select.vm.$emit('change', 97)
+    await wrapper.vm.$nextTick()
+
+    // Вторая ссылка: после первой вставки каретка стоит после ссылки —
+    // mousedown по селекту сохранил бы именно это выделение.
+    select.vm.$emit('visible-change', true)
+    select.vm.$emit('change', 98)
+    await wrapper.vm.$nextTick()
+
+    await wrapper.get('.copy-btn').trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith(
+      '<link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link><link=500&500&98>[ССЫЛКА НА 98 СЕРВЕР]</link>',
+    )
+    wrapper.unmount()
+  })
+
+  it('копирование окна со ссылкой даёт tagged-строку вида <link=500&500&97>…</link>', async () => {
+    const writeText = mockClipboard(() => Promise.resolve())
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    // Вставка через селект + копирование: round-trip формата.
+    editor.innerHTML = '<server-link data-server="97">[ССЫЛКА НА 97 СЕРВЕР]</server-link>'
+    await wrapper.get('.editor-content').trigger('input')
+
+    await wrapper.get('.copy-btn').trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith('<link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link>')
     wrapper.unmount()
   })
 })

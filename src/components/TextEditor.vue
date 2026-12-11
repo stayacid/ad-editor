@@ -15,6 +15,7 @@ import {
 } from './editorFormat'
 import { copyToClipboard, serializeEditor } from './editorCopy'
 import { looksLikeTaggedFormat, normalizePastedHtml, parseTaggedString } from './editorPaste'
+import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
 
 /**
  * WYSIWYG-редактор (Этап 2).
@@ -38,6 +39,12 @@ import { looksLikeTaggedFormat, normalizePastedHtml, parseTaggedString } from '.
  * (<b>, <i>, <s>, <u>, <#fff>…</color>) и кладёт в буфер через
  * navigator.clipboard.writeText с fallback; подтверждение — ElMessage.
  * При пустом окне кнопка задизейблена.
+ *
+ * Ссылки на серверы (Этап 4б): селект в тулбаре перечисляет серверы 97…111
+ * (для экономии места отображаются только числа); при выборе опции в позицию
+ * каретки вставляется элемент <server-link data-server="{N}">, который выглядит
+ * как простой текст «[ССЫЛКА НА {N} СЕРВЕР]». При копировании сериализуется в
+ * <link=500&500&{N}>…</link> (см. editorLink/editorCopy/editorPaste).
  */
 
 const editorRef = ref<HTMLElement | null>(null)
@@ -187,6 +194,11 @@ function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFragment):
   if (existing && editor.contains(existing.commonAncestorContainer)) {
     // Замещаем текущее выделение вставляемым содержимым.
     range = existing.cloneRange()
+    // Если каретка внутри ссылки на сервер, выносим точку вставки за ссылку:
+    // ссылка атомарна, а вставка внутрь вложила бы новый контент в
+    // существующий <server-link> (при копировании получился бы вложенный
+    // <link=…> тег) или испортила текст ссылки.
+    range = escapeServerLink(editor, range)
     // Обёртки старого форматирования, целиком покрытые выделением, снимаем до
     // удаления содержимого: иначе они останутся пустыми и обернут ВЕСЬ
     // вставляемый контент, унаследовав форматирование удалённого текста
@@ -246,6 +258,69 @@ function onPaste(event: ClipboardEvent): void {
 
   insertFragmentAtCaret(editor, fragment)
   updateActiveFormats()
+}
+
+/* ---------- ссылки на серверы (Этап 4б) ---------- */
+
+// Серверы 97…111 для селекта (см. editorLink.serverOptions).
+const serverList = serverOptions()
+// Значение селекта сбрасывается после вставки, поэтому один и тот же сервер
+// можно вставить повторно.
+const selectedServer = ref<number | null>(null)
+// Выделение редактора, сохранённое до открытия дропдауна селекта: клик по
+// селекту уводит фокус из окна ввода, и выделение может быть потеряно.
+// Восстанавливаем его перед вставкой ссылки (onServerSelect).
+let savedRange: Range | null = null
+
+/**
+ * Capture-фаза mousedown на обёртке селекта: фокус ещё не ушёл из редактора,
+ * выделение живо — сохраняем его. Capture-фаза срабатывает раньше
+ * default-поведения браузера (передача фокуса селекту).
+ */
+function onServerSelectMouseDown(): void {
+  savedRange = editorRange()
+}
+
+/**
+ * Дропдаун селекта открыт. Если открыт с клавиатуры (mousedown не было),
+ * сохраняем текущее выделение, но только если раньше ничего не сохраняли —
+ * не затираем значение, снятое в capture-фазе mousedown. При закрытии
+ * savedRange НЕ очищаем: change может прийти раньше visible-change(false),
+ * а устаревшее значение всё равно перезаписывается при следующем открытии.
+ */
+function onServerDropdownVisible(visible: boolean): void {
+  if (visible && savedRange === null) savedRange = editorRange()
+}
+
+/**
+ * Выбор сервера в селекте: вставляет ссылку <server-link> в позицию каретки
+ * (замещая выделение, если оно есть; иначе — в конец окна). Селект сбрасывается,
+ * чтобы один сервер можно было вставить несколько раз.
+ */
+function onServerSelect(server: number): void {
+  const editor = editorRef.value
+  if (!editor) return
+
+  if (savedRange && editor.contains(savedRange.commonAncestorContainer)) {
+    setSelection(savedRange)
+  } else {
+    // Выделение не сохранилось (или устарело) — вставляем в конец окна.
+    // Не полагаемся на editor.focus(): браузер ставит каретку в первую
+    // редактируемую позицию — внутрь первого элемента (например, существующей
+    // ссылки), и insertFragmentAtCaret вставил бы новую ссылку внутрь неё.
+    const end = document.createRange()
+    end.selectNodeContents(editor)
+    end.collapse(false)
+    setSelection(end)
+  }
+  savedRange = null
+
+  const fragment = document.createDocumentFragment()
+  fragment.appendChild(buildServerLink(server))
+  insertFragmentAtCaret(editor, fragment)
+  updateActiveFormats()
+
+  selectedServer.value = null
 }
 
 /* ---------- копирование (Этап 3) ---------- */
@@ -334,8 +409,17 @@ onBeforeUnmount(() => {
         <el-color-picker v-model="selectedColor" title="Цвет текста" aria-label="Цвет текста" />
         <button type="button" class="toolbar-btn apply-color-btn" title="Применить цвет к выделенному тексту"
           @mousedown.prevent @click="toggleColor">
-          Применить
+          Применить цвет
         </button>
+      </div>
+
+      <!-- Селект серверов (Этап 4б): при выборе опции вставляется ссылка на сервер -->
+      <div class="toolbar-group toolbar-group-server" @mousedown.capture="onServerSelectMouseDown">
+        <el-select v-model="selectedServer" class="server-select" size="large" placeholder="Сервер"
+          title="Вставить ссылку на сервер" aria-label="Сервер" @visible-change="onServerDropdownVisible"
+          @change="onServerSelect">
+          <el-option v-for="server in serverList" :key="server" :label="String(server)" :value="server" />
+        </el-select>
       </div>
     </div>
 
@@ -462,6 +546,15 @@ onBeforeUnmount(() => {
 .toolbar-group-color :deep(.el-color-picker) {
   width: 2.75rem;
   height: 2.75rem;
+}
+
+/* Селект серверов (Этап 4б): отображаются только числа 97…111. */
+.toolbar-group-server {
+  align-items: center;
+}
+
+.server-select {
+  width: 6.5rem;
 }
 
 .editor-content {

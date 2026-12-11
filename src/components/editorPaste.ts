@@ -9,8 +9,9 @@
  *     (классы, id, скрипты, таблицы, картинки) отбрасывается.
  *
  *  2. Tagged-строка (clipboardData text/plain) — формат, который сам редактор
- *     выдаёт кнопкой «Копировать» (<b>…</b>, <#fff>…</color>). parseTaggedString
- *     собирает из неё DOM — это инверсия serializeEditor.
+ *     выдаёт кнопкой «Копировать» (<b>…</b>, <#fff>…</color>,
+ *     <link=500&500&97>…</link>). parseTaggedString собирает из неё DOM —
+ *     это инверсия serializeEditor.
  *
  * Обе функции чистые (не зависят от Vue и window.getSelection) и покрыты
  * тестами (src/__tests__/editorPaste.spec.ts). Возвращают DocumentFragment,
@@ -18,6 +19,12 @@
  */
 
 import { styleColorToHex } from './editorFormat'
+import {
+  SERVER_ATTR,
+  SERVER_LINK_TAG,
+  isServerLink,
+  parseLinkServer,
+} from './editorLink'
 
 /* ---------- парсинг tagged-строки (инверсия serializeEditor) ---------- */
 
@@ -29,6 +36,8 @@ type TagToken =
   | { kind: 'close'; tag: FormatTag }
   | { kind: 'open-color'; hex: string }
   | { kind: 'close-color' }
+  | { kind: 'open-link'; server: string }
+  | { kind: 'close-link' }
 
 interface TagMatch {
   token: TagToken
@@ -55,6 +64,21 @@ function matchTagToken(source: string): TagMatch | null {
     return { token: { kind: 'close-color' }, length: '</color>'.length }
   }
 
+  // Ссылка на сервер: <link=500&500&97>…</link>. Номер сервера — последняя
+  // часть значения атрибута после '&'; если она не число, тег не распознаётся
+  // и '<' остаётся обычным текстом.
+  const link = source.match(/^<link=([^>]*)>/)
+  if (link) {
+    const server = parseLinkServer(link[1] ?? '')
+    if (server !== null) {
+      return { token: { kind: 'open-link', server }, length: link[0].length }
+    }
+  }
+
+  if (source.startsWith('</link>')) {
+    return { token: { kind: 'close-link' }, length: '</link>'.length }
+  }
+
   for (const tag of FORMAT_TAGS) {
     if (source.startsWith(`<${tag}>`)) {
       return { token: { kind: 'open', tag }, length: tag.length + 2 }
@@ -69,21 +93,22 @@ function matchTagToken(source: string): TagMatch | null {
 
 /**
  * Признак tagged-формата редактора: в тексте есть теги <b>/<i>/<s>/<u>,
- * открытие цвета <#xxx>…</color> или закрытие </color>. Используется при
- * вставке, чтобы отличить tagged-строку кнопки «Копировать» от произвольного
- * текста — например, от HTML-экранированной копии, которую браузер кладёт
- * в text/html вместе с обычным текстом.
+ * открытие цвета <#xxx>…</color> или закрытие </color>, либо тег ссылки на
+ * сервер <link=…>. Используется при вставке, чтобы отличить tagged-строку
+ * кнопки «Копировать» от произвольного текста — например, от HTML-экранированной
+ * копии, которую браузер кладёт в text/html вместе с обычным текстом.
  */
 export function looksLikeTaggedFormat(text: string): boolean {
-  return /<\/?[bisu]>|<#[0-9a-fA-F]{3,6}>|<\/color>/.test(text)
+  return /<\/?[bisu]>|<#[0-9a-fA-F]{3,6}>|<\/color>|<link=/.test(text)
 }
 
 /**
  * Разбирает tagged-строку (формат кнопки «Копировать») в DOM-фрагмент.
- * Инверсия serializeEditor: <b>/<i>/<s>/<u>, цвет <#xxx>…</color>, переносы
- * строк '\n' → <br>. Некорректные/незакрытые теги обрабатываются устойчиво:
- * '<', не образующий известный тег, остаётся текстом, а незакрытый тег
- * закрывается автоматически в конце строки.
+ * Инверсия serializeEditor: <b>/<i>/<s>/<u>, цвет <#xxx>…</color>, ссылка на
+ * сервер <link=500&500&{N}>…</link>, переносы строк '\n' → <br>.
+ * Некорректные/незакрытые теги обрабатываются устойчиво: '<', не образующий
+ * известный тег, остаётся текстом, а незакрытый тег закрывается автоматически
+ * в конце строки.
  */
 export function parseTaggedString(text: string): DocumentFragment {
   const frag = document.createDocumentFragment()
@@ -140,8 +165,14 @@ export function parseTaggedString(text: string): DocumentFragment {
           const span = document.createElement('span')
           span.style.color = token.hex
           open(span)
-        } else {
+        } else if (token.kind === 'close-color') {
           closeWhere((el) => el.tagName === 'SPAN' && el.style.color !== '')
+        } else if (token.kind === 'open-link') {
+          const link = document.createElement(SERVER_LINK_TAG)
+          link.setAttribute(SERVER_ATTR, token.server)
+          open(link)
+        } else {
+          closeWhere((el) => isServerLink(el))
         }
         i += match.length
         continue

@@ -7,8 +7,9 @@
 
 WYSIWYG-редактор текста для игры **Z Route Redemption** (заказчик: stayacid).
 Пользователь форматирует текст (жирный/курсив/зачёркнутый/подчёркнутый + цвет),
-копирует его в буфер в виде **tagged-строки** с тегами, затем текст вставляется
-в чат игры. Без бэкенда — статический сайт на GitHub Pages.
+вставляет ссылки на серверы 97–111, копирует его в буфер в виде **tagged-строки**
+с тегами, затем текст вставляется в чат игры. Без бэкенда — статический сайт на
+GitHub Pages.
 
 Репозиторий: `git@github.com:stayacid/ad-editor.git`, ветка `main`.
 
@@ -26,7 +27,7 @@ yarn lint         # oxlint --fix + eslint --fix --cache
 yarn format       # prettier --write src/
 ```
 
-Проверено: `yarn test:unit --run` → **84 теста, 5 файлов, все зелёные** (2026-12-11).
+Проверено: `yarn test:unit --run` → **126 тестов, 6 файлов, все зелёные** (2026-12-11).
 
 ## Карта файлов
 
@@ -35,24 +36,26 @@ src/
   main.ts                  # createApp + ElementPlus (полная установка + dark css-vars)
   App.vue                  # layout mobile-first: header, editor-panel, history-panel (заглушка)
   components/
-    TextEditor.vue         # UI редактора: тулбар, contenteditable, кнопки «Копировать»/«Очистить»
+    TextEditor.vue         # UI редактора: тулбар (форматы, цвет, селект серверов), contenteditable, кнопки «Копировать»/«Очистить»
     editorFormat.ts        # ЧИСТАЯ логика toggle-форматирования (Range API, без Vue/execCommand)
     editorCopy.ts          # serializeEditor (DOM → tagged-строка) + copyToClipboard
     editorPaste.ts         # parseTaggedString (tagged → DOM) + normalizePastedHtml (санитизация HTML)
+    editorLink.ts          # ЧИСТАЯ логика ссылок на серверы: константы 97…111, сборка/парсинг тега <link=500&500&{N}>
   stores/counter.ts        # ОСТАТОК шаблона, не используется (pinia в deps, но в main.ts не подключён)
-  __tests__/               # editorFormat (22), editorPaste (27), editorCopy (18), TextEditor (14), App (3)
+  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (24), editorLink (14), TextEditor (23), App (3)
 PLAN.md                    # план работ по этапам (источник требований)
 ```
 
 Логика намеренно отделена от Vue-компонента и покрыта тестами — новые правила
-форматирования/сериализации добавлять в `editorFormat.ts`/`editorCopy.ts`/`editorPaste.ts`
-и сразу тестировать, в `TextEditor.vue` — только проводка (refs, обработчики, UI).
+форматирования/сериализации добавлять в `editorFormat.ts`/`editorCopy.ts`/`editorPaste.ts`/
+`editorLink.ts` и сразу тестировать, в `TextEditor.vue` — только проводка (refs, обработчики, UI).
 
 ## Ключевая предметная модель
 
 ### Tagged-формат (формат «Копировать»)
 - Теги: `<b>…</b>`, `<i>…</i>`, `<s>…</s>`, `<u>…</u>`.
 - Цвет: `<#fff>Текст</color>` — **трёхзначный** hex в открытии, закрывающий тег всегда `</color>`.
+- Ссылка на сервер: `<link=500&500&{N}>[ССЫЛКА НА {N} СЕРВЕР]</link>`, где `{N}` = 97…111, `500&500` — константный префикс.
 - Переносы строк: `\n` (сериализация: `<br>` и границы блочных элементов → `\n`, хвостовые `\n` отбрасываются).
 - `serializeEditor` — прямая сериализация; `parseTaggedString` — её инверсия (устойчив к битым тегам: неизвестный `<` — текст, незакрытый тег закрывается в конце).
 
@@ -62,6 +65,14 @@ PLAN.md                    # план работ по этапам (источн
 - `normalizeHex`: валидирует `^#?[0-9a-fA-F]{3}|{6}$` и разворачивает в `#rrggbb` (для сравнения со `style.color`).
 - При toggle цвета: ColorPicker → `shortenHex` → `normalizeHex` → сравнение с `styleColorToHex(span.style.color)` (браузер может отдать `rgb(...)`).
 - Снятие цвета: если у span есть другие стили — снимается только `color`, иначе span раскрывается (unwrap).
+
+### Ссылки на серверы (Этап 4б)
+- Сервера **97–111** (`editorLink.ts`: `SERVER_MIN`/`SERVER_MAX`, `serverOptions()`). В тулбаре `el-select` с опциями-числами (только номер, без текста) — экономия места.
+- Тег в tagged-формате: `<link=500&500&{N}>[ССЫЛКА НА {N} СЕРВЕР]</link>` (`500&500` — константный префикс). В DOM — кастомный элемент `<server-link data-server="{N}">` с внутренним текстом `[ССЫЛКА НА {N} СЕРВЕР]` (не `<a>` и не `<span>` — span бы раскрывался `flattenSameTag`/цветом).
+- Выбор опции: вставка в позицию каретки (с заменой выделения); селект сбрасывается (`selectedServer = null`) — тот же сервер можно вставить повторно.
+- Сохранение выделения при клике по селексу: wrapper `@mousedown.capture` → `savedRange = editorRange()` (capture-фаза до смены фокуса); `@visible-change(true)` — только если `savedRange === null`; при `change` — `setSelection(savedRange)`, а если выделение потеряно — явный свёрнутый range в конец окна (`setSelection`), **не** `editor.focus()` (браузер ставит каретку внутрь первого элемента — см. граблю #11).
+- Соседние ссылки **не склеиваются**: `sameFormat` возвращает `false`, если хоть одна сторона `isServerLink` (иначе merge исказил бы `data-server`).
+- Round-trip: `serializeEditor` → `<link=…>` (пустая ссылка → `''`, без `data-server` → просто текст); `parseTaggedString` распознаёт `<link=…>` (номер обязан быть числом, иначе тег остаётся текстом). Rich-HTML (`<a href>`) при вставке не поддерживается намеренно.
 
 ### Toggle-семантика (editorFormat.ts)
 - Кнопки — toggle: если **весь** текст выделения уже в обёртках формата → форматирование снимается со всех пересекающихся обёрток (даже при Ctrl+A с «краями»); иначе — оборачивание + `flattenSameTag` (вложенные обёртки того же тега схлопываются, `<b><b>` не накапливается).
@@ -74,7 +85,7 @@ PLAN.md                    # план работ по этапам (источн
 1. `text/plain` похож на tagged-формат (`looksLikeTaggedFormat`) → `parseTaggedString` — **приоритетнее html**, потому что браузеры кладут в `text/html` HTML-экранированную копию текста (иначе `<#cf4>…</color>` отобразилось бы как текст).
 2. Иначе `text/html` → `normalizePastedHtml`: остаются только `<b>/<i>/<s>/<u>`, цвет и `<br>`; всё остальное отбрасывается (DROP_TAGS, блоки → `<br>`). Парсинг через DOMParser (скрипты не исполняются).
 3. Иначе `text/plain` → `parseTaggedString`.
-- Вставка в позицию каретки: `insertFragmentAtCaret` (замещает выделение, если оно внутри редактора, иначе — в конец; каретка после вставленного).
+- Вставка в позицию каретки: `insertFragmentAtCaret` (замещает выделение, если оно внутри редактора, иначе — в конец; каретка после вставленного). Перед вставкой точка вставки выносится из `<server-link>` через `escapeServerLink` (ссылка атомарна — см. граблю #11).
 
 ## Состояние по этапам PLAN.md
 
@@ -83,6 +94,7 @@ PLAN.md                    # план работ по этапам (источн
 | 1 — Каркас и layout (mobile-first, ≥768px две колонки) | ✅ готов (App.vue, тёмная тема, safe-area) |
 | 2 — Окно ввода + тулбар (Range API, не execCommand) | ✅ готов (TextEditor.vue + editorFormat.ts) |
 | 3 — Кнопка «Копировать» (tagged-строка, clipboard + fallback, ElMessage) | ✅ готов (editorCopy.ts) |
+| 4б — Ссылки на серверы (селект 97…111, `<link=500&500&{N}>…</link>`, round-trip copy/paste) | ✅ готов (editorLink.ts + селект в TextEditor.vue) |
 | 4 — Native copy (обработчик `copy` на contenteditable → tagged-строка) | ❌ **не сделан** — в TextEditor.vue нет `@copy` |
 | 5 — История записей (localStorage, до 50, запись после копирования, удаление с подтверждением) | ❌ не сделан — в App.vue только заглушка «Пока пусто» |
 | 6 — Mobile-first полировка + проверки на устройствах | ⚠️ частично (тач-таргеты ≥44px в CSS есть; реальных проверок не было) |
@@ -94,17 +106,22 @@ PLAN.md                    # план работ по этапам (источн
 - Удаление записи: кнопка с подтверждением через `ElPopover`/`ElMessageBox` (образец — popover «Очистить?» в TextEditor.vue).
 - Десктоп: колонка истории с прокруткой (`max-height` + `overflow-y: auto`) — в App.vue уже заготовлено (`.history-panel`, фикс. 640px на десктопе).
 
-## Незакоммиченные изменения (staged, тесты зелёные)
+## Незакоммиченные изменения (Этап 4б, тесты зелёные)
 
-`git status`: staged — `TextEditor.vue`, `editorPaste.ts`, `TextEditor.spec.ts`.
-Суть: **приоритет tagged-формата при вставке** — добавлена `looksLikeTaggedFormat`,
-paste выбирает `parseTaggedString` вместо `normalizePastedHtml`, если text/plain
-похож на tagged-формат (фикс: браузерная HTML-экранированная копия в text/html).
+`git status`: не закоммичено — новые `editorLink.ts` + `editorLink.spec.ts`,
+изменены `TextEditor.vue`, `editorCopy.ts`, `editorPaste.ts`, `editorFormat.ts`,
+4 spec-файла, `CONTEXT.md`, `PLAN.md`, `README.md`.
+Суть: **ссылки на серверы (Этап 4б)** — селект серверов 97…111 в тулбаре, вставка
+`<link=500&500&{N}>[ССЫЛКА НА {N} СЕРВЕР]</link>` при выборе опции, round-trip
+сериализации/парсинга, защита слияния ссылок. Плюс фикс вложенных ссылок: две
+ссылки подряд больше не вкладываются друг в друга (`escapeServerLink` в
+`insertFragmentAtCaret` + явный range в конец в `onServerSelect`, грабля #11).
 Коммита ещё нет — либо закоммитить, либо продолжить работу поверх.
 
-История коммитов (сверху вниз): `add paste formatting` → `add copy and clear buttons` →
-`add color picker` → `fix apply on empty selection` → `rename component` →
-`fix editor style appliance` → `add editor` → `add layout` → `init`.
+История коммитов (сверху вниз): `fix paste bug` → `add paste formatting` →
+`add copy and clear buttons` → `add color picker` → `fix apply on empty selection` →
+`rename component` → `fix editor style appliance` → `add editor` → `add layout` →
+`init` → `Initial commit`.
 
 ## Подводные камни (не переизобретать)
 
@@ -114,14 +131,17 @@ paste выбирает `parseTaggedString` вместо `normalizePastedHtml`, �
 2. **Пустые обёртки не сериализуются** (`<b></b>` → `''`), пустое выделение не даёт тегов — это осознанное поведение из фиксов «fix apply on empty selection».
 3. **Placeholder** через `:empty` + `data-placeholder`; в `onEditorInput` при пустом `textContent` но непустом `innerHTML` делается `innerHTML = ''`, чтобы вернуть `:empty`.
 4. **DOMParser realm**: в `editorPaste.appendNode` проверяется `nodeType`, а не `instanceof HTMLElement` (узлы из другого realm).
-5. **Element Plus**: подключён целиком в `main.ts` (+ dark css-vars), в `index.html` уже `class="dark"` и `lang="ru"`. Компоненты доступны без импорта (`el-color-picker`, `el-popover`), но `ElMessage` импортируется явно.
+5. **Element Plus**: подключён целиком в `main.ts` (+ dark css-vars), в `index.html` уже `class="dark"` и `lang="ru"`. Компоненты доступны без импорта (`el-color-picker`, `el-popover`, `el-select`), но `ElMessage` импортируется явно.
 6. **Pinia установлен, но не используется** (`stores/counter.ts` — мусор шаблона). Для истории (этап 5) можно либо чистый localStorage-модуль, либо pinia-store — решить с пользователем; шаблонный counter-стор можно удалить.
-7. `package.json` name всё ещё `vue-project`, README — шаблонный. Косметика, не блокер.
+7. `package.json` name всё ещё `vue-project`. Косметика, не блокер. README переписан под проект (краткое описание + команды).
 8. Цвет в тулбаре: ColorPicker (6-значный) + кнопка «Применить»; дефолт `selectedColor = '#fff'`.
-9. Кнопки тулбара: `@mousedown.prevent` — чтобы не терять выделение при клике.
+9. Кнопки тулбара: `@mousedown.prevent` — чтобы не терять выделение при клике. Для `el-select` это не работает (нужен фокус/клик по триггеру) — поэтому `@mousedown.capture` на wrapper + `savedRange` (см. «Ссылки на серверы»).
+10. **Тесты `el-select`**: реальный клик по дропдауну в jsdom ненадёжен — в тестах эмулируют через `wrapper.findComponent(ElSelect).vm.$emit('visible-change', true)` и `.vm.$emit('change', N)`; выделение задают через `window.getSelection()` + Range до эмита.
+11. **Ссылка на сервер атомарна — вставка внутрь запрещена.** Две ссылки подряд не должны вкладываться: `<server-link>` внутри `<server-link>` даёт при копировании битую строку `<link=…><link=…>…</link>…</link>`. Два уровня защиты: (а) `onServerSelect` без сохранённого выделения ставит range в конец окна явным `setSelection`, а не `editor.focus()` — Chrome при focus() contenteditable ставит каретку в первую редактируемую позицию, т.е. внутрь первого элемента (существующей ссылки); (б) `insertFragmentAtCaret` перед вставкой вызывает `escapeServerLink` (editorLink.ts) — если точка вставки внутри ссылки (клик по ссылке, focus(), устаревший savedRange), она выносится сразу за ссылку. jsdom в `focus()` выделение не меняет — баг воспроизводится только ручной установкой Range внутрь текста ссылки (см. тесты «две ссылки подряд не вкладываются» и «выделение внутри ссылки»).
 
 ## Что, вероятно, дальше
 
-По порядку плана: **этап 4** (native copy event) → **этап 5** (история в localStorage) →
-этап 7 (Pages deploy: `base: '/ad-editor/'` + GitHub Actions) → этапы 6 (полировка).
-Перед началом — уточнить у пользователя, закоммитить ли staged-изменения.
+Этап 4б (ссылки на серверы) **готов**. По порядку плана: **этап 4** (native copy event) →
+**этап 5** (история в localStorage) → этап 7 (Pages deploy: `base: '/ad-editor/'` +
+GitHub Actions) → этапы 6 (полировка). Перед началом — уточнить у пользователя,
+закоммитить ли изменения Этапа 4б.
