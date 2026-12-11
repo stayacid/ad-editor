@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import {
   TAG_BY_FORMAT,
   type FormatName,
@@ -11,6 +12,7 @@ import {
   toggleTag,
   toggleColor as applyColorToggle,
 } from './editorFormat'
+import { copyToClipboard, serializeEditor } from './editorCopy'
 
 /**
  * WYSIWYG-редактор (Этап 2).
@@ -29,6 +31,11 @@ import {
  * Цвет выбирается через Element Plus ColorPicker (стандартный 6-значный hex),
  * а применяется как трёхзначное значение из плана: оставляются первый, третий
  * и пятый символы (#ff0000 → #f00).
+ *
+ * Кнопка «Копировать» (Этап 3): собирает tagged-строку из содержимого окна
+ * (<b>, <i>, <s>, <u>, <#fff>…</color>) и кладёт в буфер через
+ * navigator.clipboard.writeText с fallback; подтверждение — ElMessage.
+ * При пустом окне кнопка задизейблена.
  */
 
 const editorRef = ref<HTMLElement | null>(null)
@@ -109,6 +116,7 @@ function resetActiveFormats(): void {
 }
 
 function updateActiveFormats(): void {
+  updateEmptyState()
   const editor = editorRef.value
   const sel = window.getSelection()
   if (!editor || !sel || sel.rangeCount === 0 || !sel.anchorNode) {
@@ -158,8 +166,53 @@ function onSelectionChange(): void {
   updateActiveFormats()
 }
 
+/* ---------- копирование (Этап 3) ---------- */
+
+const copying = ref(false)
+// Пустое окно: кнопка «Копировать» задизейблена (нотификация не выводится).
+const isEmpty = ref(true)
+
+function updateEmptyState(): void {
+  isEmpty.value = (editorRef.value?.textContent ?? '').trim() === ''
+}
+
+async function onCopyClick(): Promise<void> {
+  const editor = editorRef.value
+  if (!editor || isEmpty.value) return
+
+  copying.value = true
+  try {
+    // Собираем tagged-строку из содержимого окна и кладём в буфер обмена.
+    const tagged = serializeEditor(editor)
+    const ok = await copyToClipboard(tagged)
+    if (ok) {
+      ElMessage({ message: 'Текст скопирован', type: 'success' })
+    } else {
+      ElMessage({ message: 'Не удалось скопировать текст', type: 'error' })
+    }
+  } finally {
+    copying.value = false
+  }
+}
+
+/* ---------- очистка окна ввода ---------- */
+
+const clearConfirmVisible = ref(false)
+
+function onClearConfirm(): void {
+  const editor = editorRef.value
+  if (editor) {
+    editor.innerHTML = ''
+    resetActiveFormats()
+    updateEmptyState()
+    editor.focus()
+  }
+  clearConfirmVisible.value = false
+}
+
 onMounted(() => {
   document.addEventListener('selectionchange', onSelectionChange)
+  updateEmptyState()
 })
 
 onBeforeUnmount(() => {
@@ -222,11 +275,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="toolbar-group toolbar-group-color">
-        <el-color-picker
-          v-model="selectedColor"
-          title="Цвет текста"
-          aria-label="Цвет текста"
-        />
+        <el-color-picker v-model="selectedColor" title="Цвет текста" aria-label="Цвет текста" />
         <button
           type="button"
           class="toolbar-btn apply-color-btn"
@@ -250,6 +299,53 @@ onBeforeUnmount(() => {
       @keyup="updateActiveFormats"
       @keydown="onEditorKeydown"
     ></div>
+
+    <!-- Кнопки под окном ввода (Этап 3) -->
+    <div class="editor-footer">
+      <el-popover
+        v-model:visible="clearConfirmVisible"
+        placement="top"
+        :width="220"
+        trigger="click"
+      >
+        <template #reference>
+          <button
+            type="button"
+            class="clear-btn"
+            :disabled="isEmpty"
+            title="Очистить окно ввода"
+          >
+            Очистить
+          </button>
+        </template>
+        <div class="clear-confirm">
+          <p class="clear-confirm-text">Очистить?</p>
+          <div class="clear-confirm-actions">
+            <button
+              type="button"
+              class="clear-confirm-cancel"
+              @click="clearConfirmVisible = false"
+            >
+              Нет
+            </button>
+            <button type="button" class="clear-confirm-ok" @click="onClearConfirm">
+              Да
+            </button>
+          </div>
+        </div>
+      </el-popover>
+
+      <button
+        type="button"
+        class="copy-btn"
+        :disabled="copying || isEmpty"
+        title="Скопировать текст с тегами"
+        @click="onCopyClick"
+      >
+        <span class="copy-btn-icon" aria-hidden="true">⧉</span>
+        Копировать
+      </button>
+    </div>
   </div>
 </template>
 
@@ -340,7 +436,6 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   outline: none;
   background: var(--panel-bg);
-  border-radius: 0 0 1rem 1rem;
   min-height: 12rem;
   line-height: 1.5;
   overflow-wrap: break-word;
@@ -355,5 +450,126 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   font-style: italic;
   pointer-events: none;
+}
+
+/* ---- Кнопка «Копировать» под окном ввода ---- */
+
+.editor-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background: var(--panel-bg);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 1rem 1rem;
+}
+
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 44px; /* тач-таргет */
+  padding: 0.5rem 1rem;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.copy-btn:hover {
+  background: #2f6fd6;
+}
+
+.copy-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.copy-btn-icon {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* ---- Кнопка «Очистить» и popover-подтверждение ---- */
+
+.clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px; /* тач-таргет */
+  padding: 0.5rem 1rem;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.clear-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+.clear-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.clear-confirm-text {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--text);
+}
+
+.clear-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.clear-confirm-cancel,
+.clear-confirm-ok {
+  min-height: 32px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  transition:
+    opacity 0.15s ease,
+    background 0.15s ease;
+}
+
+.clear-confirm-cancel {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.clear-confirm-cancel:hover {
+  color: var(--text);
+}
+
+.clear-confirm-ok {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.clear-confirm-ok:hover {
+  background: #2f6fd6;
 }
 </style>
