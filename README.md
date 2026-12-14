@@ -14,6 +14,8 @@ WYSIWYG-редактор текста для игры **Z Route Redemption**.
   `<link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link>`; в окне ввода — просто текст.
 - Кнопка «Копировать» — tagged-строка в буфер обмена (+ toast-подтверждение).
 - Вставка из буфера: tagged-формат парсится обратно в форматирование и ссылки.
+- История записей: после копирования запись сохраняется в `localStorage`
+  (до 50, свежие сверху), отображается форматированно, удаляется с подтверждением.
 - Mobile-first layout, тёмная тема.
 
 ## Формат копирования (tagged-строка)
@@ -46,4 +48,4 @@ yarn format      # prettier
 Vue 3 (`<script setup>`) + TypeScript + Vite + Element Plus (тёмная тема),
 тесты — Vitest + jsdom + @vue/test-utils. Логика форматирования/сериализации
 вынесена в чистые модули (`src/components/editorFormat.ts`, `editorCopy.ts`,
-`editorPaste.ts`, `editorLink.ts`) и покрыта тестами.
+`editorPaste.ts`, `editorLink.ts`, `history.ts`) и покрыта тестами.

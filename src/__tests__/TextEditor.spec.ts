@@ -33,10 +33,7 @@ function mockClipboard(writeText: WriteText): Mock<WriteText> {
  * jsdom не поддерживает clipboardData в конструкторе ClipboardEvent,
  * поэтому подменяем свойство объекта события.
  */
-function dispatchPaste(
-  editor: HTMLElement,
-  data: { html?: string; text?: string },
-): void {
+function dispatchPaste(editor: HTMLElement, data: { html?: string; text?: string }): void {
   const event = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(event, 'clipboardData', {
     value: {
@@ -111,6 +108,40 @@ describe('TextEditor — кнопка «Копировать» (Этап 3)', ()
     await wrapper.get('.editor-content').trigger('input')
 
     expect(wrapper.get('.copy-btn').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+})
+
+describe('TextEditor — событие copied (Этап 5)', () => {
+  it('после успешного копирования эмитит copied с tagged-строкой', async () => {
+    mockClipboard(() => Promise.resolve())
+    const wrapper = mountEditor()
+
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = '<b>важно</b>'
+    await wrapper.get('.editor-content').trigger('input')
+
+    await wrapper.get('.copy-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('copied')).toEqual([['<b>важно</b>']])
+    wrapper.unmount()
+  })
+
+  it('при сбое копирования copied не эмитит', async () => {
+    // writeText отклоняется → copyToClipboard пробует legacyCopy, но в jsdom
+    // document.execCommand недоступен → ok === false, ошибки нет.
+    mockClipboard(() => Promise.reject(new Error('clipboard denied')))
+    const wrapper = mountEditor()
+
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = 'текст'
+    await wrapper.get('.editor-content').trigger('input')
+
+    await wrapper.get('.copy-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('copied')).toBeUndefined()
     wrapper.unmount()
   })
 })

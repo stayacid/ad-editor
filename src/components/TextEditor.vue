@@ -38,7 +38,9 @@ import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
  * Кнопка «Копировать» (Этап 3): собирает tagged-строку из содержимого окна
  * (<b>, <i>, <s>, <u>, <#fff>…</color>) и кладёт в буфер через
  * navigator.clipboard.writeText с fallback; подтверждение — ElMessage.
- * При пустом окне кнопка задизейблена.
+ * При пустом окне кнопка задизейблена. После УСПЕШНОГО копирования
+ * эмитится `copied` с tagged-строкой — из неё App.vue создаёт запись
+ * истории (Этап 5).
  *
  * Ссылки на серверы (Этап 4б): селект в тулбаре перечисляет серверы 97…111
  * (для экономии места отображаются только числа); при выборе опции в позицию
@@ -46,6 +48,11 @@ import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
  * как простой текст «[ССЫЛКА НА {N} СЕРВЕР]». При копировании сериализуется в
  * <link=500&500&{N}>…</link> (см. editorLink/editorCopy/editorPaste).
  */
+
+const emit = defineEmits<{
+  /** Текст успешно скопирован (Этап 5): tagged-строка для записи истории. */
+  copied: [tagged: string]
+}>()
 
 const editorRef = ref<HTMLElement | null>(null)
 
@@ -344,6 +351,8 @@ async function onCopyClick(): Promise<void> {
     const ok = await copyToClipboard(tagged)
     if (ok) {
       ElMessage({ message: 'Текст скопирован', type: 'success' })
+      // Этап 5: запись истории создаётся только после успешного копирования.
+      emit('copied', tagged)
     } else {
       ElMessage({ message: 'Не удалось скопировать текст', type: 'error' })
     }
@@ -382,56 +391,111 @@ onBeforeUnmount(() => {
     <!-- Тулбар -->
     <div class="editor-toolbar" role="toolbar" aria-label="Форматирование текста">
       <div class="toolbar-group">
-        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.bold }"
-          :aria-pressed="activeFormats.bold" title="Жирный (Ctrl+B)" @mousedown.prevent @click="toggleFormat('bold')">
+        <button
+          type="button"
+          class="toolbar-btn"
+          :class="{ active: activeFormats.bold }"
+          :aria-pressed="activeFormats.bold"
+          title="Жирный (Ctrl+B)"
+          @mousedown.prevent
+          @click="toggleFormat('bold')"
+        >
           <span class="toolbar-btn-text">B</span>
         </button>
 
-        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.italic }"
-          :aria-pressed="activeFormats.italic" title="Курсив (Ctrl+I)" @mousedown.prevent
-          @click="toggleFormat('italic')">
+        <button
+          type="button"
+          class="toolbar-btn"
+          :class="{ active: activeFormats.italic }"
+          :aria-pressed="activeFormats.italic"
+          title="Курсив (Ctrl+I)"
+          @mousedown.prevent
+          @click="toggleFormat('italic')"
+        >
           <span class="toolbar-btn-text toolbar-btn-text--italic">I</span>
         </button>
 
-        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.strike }"
-          :aria-pressed="activeFormats.strike" title="Зачёркнутый" @mousedown.prevent @click="toggleFormat('strike')">
+        <button
+          type="button"
+          class="toolbar-btn"
+          :class="{ active: activeFormats.strike }"
+          :aria-pressed="activeFormats.strike"
+          title="Зачёркнутый"
+          @mousedown.prevent
+          @click="toggleFormat('strike')"
+        >
           <span class="toolbar-btn-text toolbar-btn-text--strike">S</span>
         </button>
 
-        <button type="button" class="toolbar-btn" :class="{ active: activeFormats.underline }"
-          :aria-pressed="activeFormats.underline" title="Подчёркнутый (Ctrl+U)" @mousedown.prevent
-          @click="toggleFormat('underline')">
+        <button
+          type="button"
+          class="toolbar-btn"
+          :class="{ active: activeFormats.underline }"
+          :aria-pressed="activeFormats.underline"
+          title="Подчёркнутый (Ctrl+U)"
+          @mousedown.prevent
+          @click="toggleFormat('underline')"
+        >
           <span class="toolbar-btn-text toolbar-btn-text--underline">U</span>
         </button>
       </div>
 
       <div class="toolbar-group toolbar-group-color">
         <el-color-picker v-model="selectedColor" title="Цвет текста" aria-label="Цвет текста" />
-        <button type="button" class="toolbar-btn apply-color-btn" title="Применить цвет к выделенному тексту"
-          @mousedown.prevent @click="toggleColor">
+        <button
+          type="button"
+          class="toolbar-btn apply-color-btn"
+          title="Применить цвет к выделенному тексту"
+          @mousedown.prevent
+          @click="toggleColor"
+        >
           Применить цвет
         </button>
       </div>
 
       <!-- Селект серверов (Этап 4б): при выборе опции вставляется ссылка на сервер -->
       <div class="toolbar-group toolbar-group-server" @mousedown.capture="onServerSelectMouseDown">
-        <el-select v-model="selectedServer" class="server-select" size="large" placeholder="Сервер"
-          title="Вставить ссылку на сервер" aria-label="Сервер" @visible-change="onServerDropdownVisible"
-          @change="onServerSelect">
-          <el-option v-for="server in serverList" :key="server" :label="String(server)" :value="server" />
+        <el-select
+          v-model="selectedServer"
+          class="server-select"
+          size="large"
+          placeholder="Сервер"
+          title="Вставить ссылку на сервер"
+          aria-label="Сервер"
+          @visible-change="onServerDropdownVisible"
+          @change="onServerSelect"
+        >
+          <el-option
+            v-for="server in serverList"
+            :key="server"
+            :label="String(server)"
+            :value="server"
+          />
         </el-select>
       </div>
     </div>
 
     <!-- Окно ввода -->
-    <div ref="editorRef" class="editor-content" contenteditable="true" data-placeholder="Введите текст…"
-      @input="onEditorInput" @paste="onPaste" @mouseup="updateActiveFormats" @keyup="updateActiveFormats"
-      @keydown="onEditorKeydown">
-    </div>
+    <div
+      ref="editorRef"
+      class="editor-content"
+      contenteditable="true"
+      data-placeholder="Введите текст…"
+      @input="onEditorInput"
+      @paste="onPaste"
+      @mouseup="updateActiveFormats"
+      @keyup="updateActiveFormats"
+      @keydown="onEditorKeydown"
+    ></div>
 
     <!-- Кнопки под окном ввода (Этап 3) -->
     <div class="editor-footer">
-      <el-popover v-model:visible="clearConfirmVisible" placement="top" :width="220" trigger="click">
+      <el-popover
+        v-model:visible="clearConfirmVisible"
+        placement="top"
+        :width="220"
+        trigger="click"
+      >
         <template #reference>
           <button type="button" class="clear-btn" :disabled="isEmpty" title="Очистить окно ввода">
             Очистить
@@ -443,15 +507,18 @@ onBeforeUnmount(() => {
             <button type="button" class="clear-confirm-cancel" @click="clearConfirmVisible = false">
               Нет
             </button>
-            <button type="button" class="clear-confirm-ok" @click="onClearConfirm">
-              Да
-            </button>
+            <button type="button" class="clear-confirm-ok" @click="onClearConfirm">Да</button>
           </div>
         </div>
       </el-popover>
 
-      <button type="button" class="copy-btn" :disabled="copying || isEmpty" title="Скопировать текст с тегами"
-        @click="onCopyClick">
+      <button
+        type="button"
+        class="copy-btn"
+        :disabled="copying || isEmpty"
+        title="Скопировать текст с тегами"
+        @click="onCopyClick"
+      >
         <span class="copy-btn-icon" aria-hidden="true">⧉</span>
         Копировать
       </button>

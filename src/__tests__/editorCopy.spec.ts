@@ -110,16 +110,12 @@ describe('serializeEditor — цвет', () => {
 
 describe('serializeEditor — ссылки на серверы', () => {
   it('server-link сериализуется в <link=500&500&{N}>…</link>', () => {
-    const editor = makeEditor(
-      '<server-link data-server="97">[ССЫЛКА НА 97 СЕРВЕР]</server-link>',
-    )
+    const editor = makeEditor('<server-link data-server="97">[ССЫЛКА НА 97 СЕРВЕР]</server-link>')
     expect(serializeEditor(editor)).toBe('<link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link>')
   })
 
   it('ссылка с другим номером сервера', () => {
-    const editor = makeEditor(
-      '<server-link data-server="111">[ССЫЛКА НА 111 СЕРВЕР]</server-link>',
-    )
+    const editor = makeEditor('<server-link data-server="111">[ССЫЛКА НА 111 СЕРВЕР]</server-link>')
     expect(serializeEditor(editor)).toBe('<link=500&500&111>[ССЫЛКА НА 111 СЕРВЕР]</link>')
   })
 
@@ -127,9 +123,7 @@ describe('serializeEditor — ссылки на серверы', () => {
     const editor = makeEditor(
       'до <server-link data-server="100">[ССЫЛКА НА 100 СЕРВЕР]</server-link> после',
     )
-    expect(serializeEditor(editor)).toBe(
-      'до <link=500&500&100>[ССЫЛКА НА 100 СЕРВЕР]</link> после',
-    )
+    expect(serializeEditor(editor)).toBe('до <link=500&500&100>[ССЫЛКА НА 100 СЕРВЕР]</link> после')
   })
 
   it('содержимое ссылки сериализуется рекурсивно (вложенное форматирование)', () => {

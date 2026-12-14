@@ -56,17 +56,21 @@ export function styleColorToHex(styleColor: string): string | null {
   const m = c.match(/^rgb\((\d+)[,\s]+(\d+)[,\s]+(\d+)\)$/)
   if (!m) return null
   const hex = (n: string | undefined) =>
-    Number.parseInt(n ?? '0', 10).toString(16).padStart(2, '0')
+    Number.parseInt(n ?? '0', 10)
+      .toString(16)
+      .padStart(2, '0')
   return `#${hex(m[1])}${hex(m[2])}${hex(m[3])}`
 }
 
 /** Есть ли у span стили кроме color (их нельзя снимать вместе с цветом). */
 export function hasOtherStyles(el: HTMLElement): boolean {
   const style = el.getAttribute('style') ?? ''
-  return style
-    .split(';')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0 && !/^color\s*:/i.test(s)).length > 0
+  return (
+    style
+      .split(';')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && !/^color\s*:/i.test(s)).length > 0
+  )
 }
 
 /* ---------- DOM-хелперы ---------- */
@@ -106,10 +110,7 @@ export function allAncestorsWithTag(
 }
 
 /** Ближайший предок-span с установленным цветом (или null). */
-export function closestColoredSpan(
-  node: Node | null,
-  root: HTMLElement,
-): HTMLElement | null {
+export function closestColoredSpan(node: Node | null, root: HTMLElement): HTMLElement | null {
   let el = elementOf(node)
   while (el && el !== root) {
     if (el.tagName === 'SPAN' && el.style.color) return el
@@ -143,8 +144,7 @@ export function sameFormat(a: Element, b: Element): boolean {
   // другим элементом) исказило бы содержимое.
   if (isServerLink(a) || isServerLink(b)) return false
   if (a.tagName !== b.tagName) return false
-  const styleOf = (el: Element) =>
-    el instanceof HTMLElement ? el.style.cssText : ''
+  const styleOf = (el: Element) => (el instanceof HTMLElement ? el.style.cssText : '')
   return styleOf(a) === styleOf(b)
 }
 

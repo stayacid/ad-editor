@@ -19,12 +19,7 @@
  */
 
 import { styleColorToHex } from './editorFormat'
-import {
-  SERVER_ATTR,
-  SERVER_LINK_TAG,
-  isServerLink,
-  parseLinkServer,
-} from './editorLink'
+import { SERVER_ATTR, SERVER_LINK_TAG, isServerLink, parseLinkServer } from './editorLink'
 
 /* ---------- парсинг tagged-строки (инверсия serializeEditor) ---------- */
 
@@ -323,10 +318,7 @@ function appendNode(source: Node, target: ParentNode): void {
 
   // Граница блока — перевод строки (не дублируем, если уже стоит <br>).
   const last = target.lastChild
-  if (
-    BLOCK_TAGS.has(tag) &&
-    !(last instanceof HTMLElement && last.tagName === 'BR')
-  ) {
+  if (BLOCK_TAGS.has(tag) && !(last instanceof HTMLElement && last.tagName === 'BR')) {
     target.appendChild(document.createElement('br'))
   }
 }

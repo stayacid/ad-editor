@@ -1,7 +1,7 @@
 # CONTEXT — состояние проекта ad-editor
 
 > Файл-шпаргалка для быстрого входа в проект в новом диалоге.
-> Полный план работ — в [PLAN.md](PLAN.md). Дата актуализации: 2026-12-11.
+> Полный план работ — в [PLAN.md](PLAN.md). Дата актуализации: 2026-12-14.
 
 ## Что это
 
@@ -27,28 +27,31 @@ yarn lint         # oxlint --fix + eslint --fix --cache
 yarn format       # prettier --write src/
 ```
 
-Проверено: `yarn test:unit --run` → **126 тестов, 6 файлов, все зелёные** (2026-12-11).
+Проверено: `yarn test:unit --run` → **152 теста, 8 файлов, все зелёные** (2026-12-14).
 
 ## Карта файлов
 
 ```
 src/
   main.ts                  # createApp + ElementPlus (полная установка + dark css-vars)
-  App.vue                  # layout mobile-first: header, editor-panel, history-panel (заглушка)
+  App.vue                  # layout mobile-first: header, editor-panel, history-panel; состояние истории (records) + wiring
   components/
-    TextEditor.vue         # UI редактора: тулбар (форматы, цвет, селект серверов), contenteditable, кнопки «Копировать»/«Очистить»
+    TextEditor.vue         # UI редактора: тулбар (форматы, цвет, селект серверов), contenteditable, кнопки «Копировать»/«Очистить»; эмитит `copied`
+    HistoryPanel.vue       # список истории: пустое состояние + v-for по записям (Этап 5)
+    HistoryEntry.vue       # карточка записи: форматированный рендер (parseTaggedString), дата, удаление через popover-подтверждение
     editorFormat.ts        # ЧИСТАЯ логика toggle-форматирования (Range API, без Vue/execCommand)
     editorCopy.ts          # serializeEditor (DOM → tagged-строка) + copyToClipboard
     editorPaste.ts         # parseTaggedString (tagged → DOM) + normalizePastedHtml (санитизация HTML)
     editorLink.ts          # ЧИСТАЯ логика ссылок на серверы: константы 97…111, сборка/парсинг тега <link=500&500&{N}>
+    history.ts             # ЧИСТАЯ логика истории: localStorage (ключ 'ad-editor:history'), до 50 записей, формат даты
   stores/counter.ts        # ОСТАТОК шаблона, не используется (pinia в deps, но в main.ts не подключён)
-  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (24), editorLink (14), TextEditor (23), App (3)
+  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (24), editorLink (14), history (13), TextEditor (25), HistoryPanel (8), App (6)
 PLAN.md                    # план работ по этапам (источник требований)
 ```
 
 Логика намеренно отделена от Vue-компонента и покрыта тестами — новые правила
-форматирования/сериализации добавлять в `editorFormat.ts`/`editorCopy.ts`/`editorPaste.ts`/
-`editorLink.ts` и сразу тестировать, в `TextEditor.vue` — только проводка (refs, обработчики, UI).
+форматирования/сериализации/истории добавлять в `editorFormat.ts`/`editorCopy.ts`/`editorPaste.ts`/
+`editorLink.ts`/`history.ts` и сразу тестировать, в `TextEditor.vue`/`App.vue` — только проводка (refs, обработчики, UI).
 
 ## Ключевая предметная модель
 
@@ -96,27 +99,38 @@ PLAN.md                    # план работ по этапам (источн
 | 3 — Кнопка «Копировать» (tagged-строка, clipboard + fallback, ElMessage) | ✅ готов (editorCopy.ts) |
 | 4б — Ссылки на серверы (селект 97…111, `<link=500&500&{N}>…</link>`, round-trip copy/paste) | ✅ готов (editorLink.ts + селект в TextEditor.vue) |
 | 4 — Native copy (обработчик `copy` на contenteditable → tagged-строка) | ❌ **не сделан** — в TextEditor.vue нет `@copy` |
-| 5 — История записей (localStorage, до 50, запись после копирования, удаление с подтверждением) | ❌ не сделан — в App.vue только заглушка «Пока пусто» |
+| 5 — История записей (localStorage, до 50, запись после копирования, удаление с подтверждением) | ✅ готов (history.ts + HistoryPanel.vue + HistoryEntry.vue) |
 | 6 — Mobile-first полировка + проверки на устройствах | ⚠️ частично (тач-таргеты ≥44px в CSS есть; реальных проверок не было) |
 | 7 — GitHub Pages deploy (Actions workflow, `base: '/ad-editor/'`) | ❌ не сделан — нет `.github/`, нет `base` в vite.config.ts |
 
-Детали из плана, важные для этапов 4–5:
-- Запись в историю создаётся **после успешного копирования** текста.
-- Хранилище: `localStorage`, массив, до 50 записей, свежие первыми. Отображение — форматированное (парсинг тегов → styled DOM, т.е. `parseTaggedString`).
-- Удаление записи: кнопка с подтверждением через `ElPopover`/`ElMessageBox` (образец — popover «Очистить?» в TextEditor.vue).
-- Десктоп: колонка истории с прокруткой (`max-height` + `overflow-y: auto`) — в App.vue уже заготовлено (`.history-panel`, фикс. 640px на десктопе).
+Детали из плана, важные для этапов 4–5 (реализованы):
+- Запись в историю создаётся **после успешного копирования** текста: TextEditor
+  эмитит `copied` с tagged-строкой → App.vue вызывает `addHistoryRecord`.
+- Хранилище: `localStorage`, ключ `'ad-editor:history'`, массив, до 50 записей,
+  свежие первыми (сортировка по `createdAt` desc). Запись: `{ id, text, createdAt }`.
+- Отображение — форматированное: `parseTaggedString(text)` → styled DOM
+  (инверсия serializeEditor), т.е. история рендерится так же, как окно ввода.
+- Удаление записи: кнопка 🗑️ + подтверждение через `ElPopover` «Удалить запись?»
+  (образец — popover «Очистить?» в TextEditor.vue).
+- Источник истины — localStorage; `records` в App.vue — зеркало, загружается
+  один раз при монтировании (`loadHistory()`). Сбой записи молча игнорируется,
+  битый JSON при чтении → `[]`. Десктоп: колонка истории с прокруткой
+  (`.history-panel`, фикс. 640px, `max-height` + `overflow-y: auto`).
 
-## Незакоммиченные изменения (Этап 4б, тесты зелёные)
+## Незакоммиченные изменения (Этапы 4б + 5, тесты зелёные)
 
 `git status`: не закоммичено — новые `editorLink.ts` + `editorLink.spec.ts`,
-изменены `TextEditor.vue`, `editorCopy.ts`, `editorPaste.ts`, `editorFormat.ts`,
-4 spec-файла, `CONTEXT.md`, `PLAN.md`, `README.md`.
+`history.ts` + `history.spec.ts`, `HistoryPanel.vue`, `HistoryEntry.vue`,
+`HistoryPanel.spec.ts`; изменены `App.vue`, `TextEditor.vue`, `editorCopy.ts`,
+`editorPaste.ts`, `editorFormat.ts`, spec-файлы, `CONTEXT.md`, `PLAN.md`, `README.md`.
 Суть: **ссылки на серверы (Этап 4б)** — селект серверов 97…111 в тулбаре, вставка
 `<link=500&500&{N}>[ССЫЛКА НА {N} СЕРВЕР]</link>` при выборе опции, round-trip
 сериализации/парсинга, защита слияния ссылок. Плюс фикс вложенных ссылок: две
 ссылки подряд больше не вкладываются друг в друга (`escapeServerLink` в
 `insertFragmentAtCaret` + явный range в конец в `onServerSelect`, грабля #11).
-Коммита ещё нет — либо закоммитить, либо продолжить работу поверх.
+И **история записей (Этап 5)**: `history.ts` (localStorage, до 50), `HistoryPanel`/
+`HistoryEntry` (форматированный рендер, дата, удаление с popover-подтверждением),
+`copied`-эмит из TextEditor. Коммита ещё нет — либо закоммитить, либо продолжить работу поверх.
 
 История коммитов (сверху вниз): `fix paste bug` → `add paste formatting` →
 `add copy and clear buttons` → `add color picker` → `fix apply on empty selection` →
@@ -132,16 +146,17 @@ PLAN.md                    # план работ по этапам (источн
 3. **Placeholder** через `:empty` + `data-placeholder`; в `onEditorInput` при пустом `textContent` но непустом `innerHTML` делается `innerHTML = ''`, чтобы вернуть `:empty`.
 4. **DOMParser realm**: в `editorPaste.appendNode` проверяется `nodeType`, а не `instanceof HTMLElement` (узлы из другого realm).
 5. **Element Plus**: подключён целиком в `main.ts` (+ dark css-vars), в `index.html` уже `class="dark"` и `lang="ru"`. Компоненты доступны без импорта (`el-color-picker`, `el-popover`, `el-select`), но `ElMessage` импортируется явно.
-6. **Pinia установлен, но не используется** (`stores/counter.ts` — мусор шаблона). Для истории (этап 5) можно либо чистый localStorage-модуль, либо pinia-store — решить с пользователем; шаблонный counter-стор можно удалить.
+6. **Pinia установлен, но не используется** (`stores/counter.ts` — мусор шаблона). Для истории (этап 5) выбран чистый localStorage-модуль (`history.ts`) без pinia; шаблонный counter-стор можно удалить.
 7. `package.json` name всё ещё `vue-project`. Косметика, не блокер. README переписан под проект (краткое описание + команды).
 8. Цвет в тулбаре: ColorPicker (6-значный) + кнопка «Применить»; дефолт `selectedColor = '#fff'`.
 9. Кнопки тулбара: `@mousedown.prevent` — чтобы не терять выделение при клике. Для `el-select` это не работает (нужен фокус/клик по триггеру) — поэтому `@mousedown.capture` на wrapper + `savedRange` (см. «Ссылки на серверы»).
 10. **Тесты `el-select`**: реальный клик по дропдауну в jsdom ненадёжен — в тестах эмулируют через `wrapper.findComponent(ElSelect).vm.$emit('visible-change', true)` и `.vm.$emit('change', N)`; выделение задают через `window.getSelection()` + Range до эмита.
 11. **Ссылка на сервер атомарна — вставка внутрь запрещена.** Две ссылки подряд не должны вкладываться: `<server-link>` внутри `<server-link>` даёт при копировании битую строку `<link=…><link=…>…</link>…</link>`. Два уровня защиты: (а) `onServerSelect` без сохранённого выделения ставит range в конец окна явным `setSelection`, а не `editor.focus()` — Chrome при focus() contenteditable ставит каретку в первую редактируемую позицию, т.е. внутрь первого элемента (существующей ссылки); (б) `insertFragmentAtCaret` перед вставкой вызывает `escapeServerLink` (editorLink.ts) — если точка вставки внутри ссылки (клик по ссылке, focus(), устаревший savedRange), она выносится сразу за ссылку. jsdom в `focus()` выделение не меняет — баг воспроизводится только ручной установкой Range внутрь текста ссылки (см. тесты «две ссылки подряд не вкладываются» и «выделение внутри ссылки»).
+12. **Тесты popover/teleport (история, «Очистить?»)**: контент popover рендерится через teleport в `document.body` — монтировать с `attachTo: document.body`, кликать триггер через `wrapper.get(...).trigger('click')` + `flushPromises()`, затем искать контент в `document.querySelector('.…-confirm-ok')` и кликать через `dispatchEvent(new MouseEvent('click', { bubbles: true }))`. Тесты истории дополнительно требуют `localStorage.clear()` в beforeEach/afterEach (хранилище — источник истины).
 
 ## Что, вероятно, дальше
 
-Этап 4б (ссылки на серверы) **готов**. По порядку плана: **этап 4** (native copy event) →
-**этап 5** (история в localStorage) → этап 7 (Pages deploy: `base: '/ad-editor/'` +
-GitHub Actions) → этапы 6 (полировка). Перед началом — уточнить у пользователя,
-закоммитить ли изменения Этапа 4б.
+Этапы 4б (ссылки на серверы) и 5 (история в localStorage) **готовы**. По порядку
+плана: **этап 4** (native copy event) → этап 7 (Pages deploy: `base: '/ad-editor/'` +
+GitHub Actions) → этап 6 (полировка). Перед началом — уточнить у пользователя,
+закоммитить ли изменения Этапов 4б + 5.

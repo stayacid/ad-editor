@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import { serializeEditor } from '../components/editorCopy'
 import { styleColorToHex } from '../components/editorFormat'
-import { normalizePastedHtml, looksLikeTaggedFormat, parseTaggedString } from '../components/editorPaste'
+import {
+  normalizePastedHtml,
+  looksLikeTaggedFormat,
+  parseTaggedString,
+} from '../components/editorPaste'
 
 /* ---------- тестовые утилиты ---------- */
 
@@ -193,8 +197,12 @@ describe('normalizePastedHtml — теги форматирования', () => 
 
   it('<em> → <i>, <del>/<strike> → <s>, <u> сохраняется', () => {
     expect(toContainer(normalizePastedHtml('<em>x</em>')).querySelector('i')?.textContent).toBe('x')
-    expect(toContainer(normalizePastedHtml('<del>x</del>')).querySelector('s')?.textContent).toBe('x')
-    expect(toContainer(normalizePastedHtml('<strike>x</strike>')).querySelector('s')?.textContent).toBe('x')
+    expect(toContainer(normalizePastedHtml('<del>x</del>')).querySelector('s')?.textContent).toBe(
+      'x',
+    )
+    expect(
+      toContainer(normalizePastedHtml('<strike>x</strike>')).querySelector('s')?.textContent,
+    ).toBe('x')
     expect(toContainer(normalizePastedHtml('<u>x</u>')).querySelector('u')?.textContent).toBe('x')
   })
 
@@ -204,18 +212,14 @@ describe('normalizePastedHtml — теги форматирования', () => 
   })
 
   it('цвет span сохраняется', () => {
-    const c = toContainer(
-      normalizePastedHtml('<span style="color: rgb(255, 0, 0)">красное</span>'),
-    )
+    const c = toContainer(normalizePastedHtml('<span style="color: rgb(255, 0, 0)">красное</span>'))
     const span = c.querySelector('span')
     expect(span).not.toBeNull()
     expect(styleColorToHex(span?.style.color ?? '')).toBe('#ff0000')
   })
 
   it('цвет + формат одновременно', () => {
-    const c = toContainer(
-      normalizePastedHtml('<strong style="color: rgb(255, 0, 0)">x</strong>'),
-    )
+    const c = toContainer(normalizePastedHtml('<strong style="color: rgb(255, 0, 0)">x</strong>'))
     const span = c.querySelector('span')
     const b = c.querySelector('b')
     expect(span).not.toBeNull()
@@ -234,9 +238,7 @@ describe('normalizePastedHtml — санитизация', () => {
   })
 
   it('атрибуты (class, id, data-*) отбрасываются', () => {
-    const c = toContainer(
-      normalizePastedHtml('<div class="x" id="y" data-z="1">текст</div>'),
-    )
+    const c = toContainer(normalizePastedHtml('<div class="x" id="y" data-z="1">текст</div>'))
     expect(c.textContent).toBe('текст')
     expect(c.querySelector('div')).toBeNull()
     expect(c.querySelector('[class]')).toBeNull()

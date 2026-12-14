@@ -1,8 +1,32 @@
 <script setup lang="ts">
 // Этап 1 — каркас и layout (mobile-first).
-// Реальный редактор и история появятся в этапах 2 и 5 соответственно.
+// Этап 2 — WYSIWYG-редактор (TextEditor.vue).
+// Этап 5 — история записей: записи хранятся в localStorage (history.ts) и
+// создаются после успешного копирования текста (TextEditor эмитит `copied`).
+
+import { ref } from 'vue'
 
 import TextEditor from './components/TextEditor.vue'
+import HistoryPanel from './components/HistoryPanel.vue'
+import {
+  addHistoryRecord,
+  loadHistory,
+  removeHistoryRecord,
+  type HistoryRecord,
+} from './components/history'
+
+// Источник истины — localStorage; ref — зеркало для рендеринга.
+const records = ref<HistoryRecord[]>(loadHistory())
+
+/** TextEditor успешно скопировал текст — добавляем запись в историю. */
+function onCopied(tagged: string): void {
+  records.value = addHistoryRecord(tagged)
+}
+
+/** Пользователь подтвердил удаление записи в поповере. */
+function onRemoveRecord(id: string): void {
+  records.value = removeHistoryRecord(id)
+}
 </script>
 
 <template>
@@ -16,17 +40,15 @@ import TextEditor from './components/TextEditor.vue'
     </header>
 
     <main class="app-main">
-      <!-- Этап 2: здесь появится contenteditable-окно ввода и тулбар -->
+      <!-- Этап 2: contenteditable-окно ввода и тулбар -->
       <section class="editor-panel" aria-label="Окно ввода текста">
-        <TextEditor />
+        <TextEditor @copied="onCopied" />
       </section>
 
-      <!-- Этап 5: здесь появится список истории записей -->
+      <!-- Этап 5: список истории записей (localStorage) -->
       <aside class="history-panel" aria-label="История записей">
         <h2 class="history-title">История</h2>
-        <div class="history-empty">
-          Пока пусто — записи появятся после копирования текста.
-        </div>
+        <HistoryPanel :records="records" @remove="onRemoveRecord" />
       </aside>
     </main>
   </div>
@@ -63,7 +85,12 @@ body {
   margin: 0;
   background: var(--page-bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
@@ -73,8 +100,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding:
-    env(safe-area-inset-top) calc(1rem + env(safe-area-inset-right))
+  padding: env(safe-area-inset-top) calc(1rem + env(safe-area-inset-right))
     env(safe-area-inset-bottom) calc(1rem + env(safe-area-inset-left));
 }
 
@@ -165,16 +191,6 @@ body {
   font-size: 0.9375rem;
   font-weight: 600;
   color: var(--text);
-}
-
-.history-empty {
-  color: var(--text-muted);
-  font-size: 0.875rem;
-  background: var(--panel-hover);
-  border: 1px dashed var(--border-dashed);
-  border-radius: 0.75rem;
-  padding: 1.25rem 0.75rem;
-  text-align: center;
 }
 
 /* ---- Desktop: слева ввод, справа прокручиваемая история ---- */
