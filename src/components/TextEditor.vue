@@ -506,12 +506,20 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Окно ввода -->
+    <!--
+      Окно ввода.
+      Этап 6 (mobile): autocorrect/autocapitalize отключают автозамену и
+      автозаглавные буквы iOS (играют против текста объявлений), spellcheck
+      убирает красные подчёркивания на десктопе.
+    -->
     <div
       ref="editorRef"
       class="editor-content"
       contenteditable="true"
       data-placeholder="Введите текст…"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
       @input="onEditorInput"
       @paste="onPaste"
       @copy="onNativeCopy"
@@ -601,9 +609,18 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 2.5rem;
-  /* ~40px тач-таргет */
-  min-height: 2.5rem;
+  min-width: 2.75rem;
+  /* Этап 6: 44px тач-таргет (iOS HIG / WCAG 2.5.5). */
+  min-height: 2.75rem;
+  /* Этап 6: без двойного тапа-зума и без выделения подписи кнопки. */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.toolbar-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .toolbar-btn:hover {
@@ -656,15 +673,28 @@ onBeforeUnmount(() => {
   width: 6.5rem;
 }
 
+/* Этап 6: тач-таргет селекта ≥44px (Element Plus `large` — только 40px). */
+.server-select :deep(.el-select__wrapper) {
+  min-height: 2.75rem;
+}
+
 .editor-content {
   flex: 1;
   padding: 1rem;
   overflow-y: auto;
   outline: none;
   background: var(--panel-bg);
-  min-height: 12rem;
+  /*
+   * Этап 6: явные 16px — iOS не приближает страницу при фокусе поля с
+   * font-size < 16px; минимальная высота мала, т.к. панель ввода сжимается
+   * при открытой клавиатуре (раскладка Этапа 6), а не растёт страницу.
+   */
+  font-size: 1rem;
+  min-height: 4rem;
   line-height: 1.5;
   overflow-wrap: break-word;
+  /* Этап 6: прокрутка внутри окна не «перетекает» на страницу. */
+  overscroll-behavior: contain;
 }
 
 .editor-content:focus {
@@ -696,7 +726,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 0.375rem;
   min-height: 44px;
-  /* тач-таргет */
+  /* Этап 6: тач-таргет */
   padding: 0.5rem 1rem;
   background: var(--accent);
   border: 1px solid var(--accent);
@@ -708,6 +738,14 @@ onBeforeUnmount(() => {
   transition:
     background 0.15s ease,
     opacity 0.15s ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.copy-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 .copy-btn:hover {
@@ -731,7 +769,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  /* тач-таргет */
+  /* Этап 6: тач-таргет */
   padding: 0.5rem 1rem;
   background: transparent;
   border: 1px solid var(--border);
@@ -744,6 +782,14 @@ onBeforeUnmount(() => {
     color 0.15s ease,
     border-color 0.15s ease,
     opacity 0.15s ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.clear-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .clear-btn:hover:not(:disabled) {
@@ -770,16 +816,26 @@ onBeforeUnmount(() => {
 
 .clear-confirm-cancel,
 .clear-confirm-ok {
-  min-height: 32px;
-  padding: 0.25rem 0.75rem;
+  /* Этап 6: тач-таргет ≥44px и внутри поповера. */
+  min-height: 44px;
+  padding: 0.25rem 1rem;
   border-radius: 0.375rem;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
   border: 1px solid var(--border);
   transition:
     opacity 0.15s ease,
     background 0.15s ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.clear-confirm-cancel:focus-visible,
+.clear-confirm-ok:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .clear-confirm-cancel {

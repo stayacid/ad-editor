@@ -93,10 +93,30 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  /* Этап 6: iOS не должна «раздувать» текст в альбомной ориентации. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/*
+ * Этап 6: выделение текста в тёмной теме — системный цвет плохо читается,
+ * задаём полупрозрачный акцентный. На iOS Safari ::selection не поддерживается
+ * (системная подсветка выделения) — это known issue, проверяется на устройстве.
+ */
+::selection {
+  background: rgba(59, 130, 246, 0.45);
 }
 
 .app {
+  min-height: 100vh; /* fallback для браузеров без dvh */
   min-height: 100dvh;
+  /*
+   * Этап 6: страница не прокручивается при вводе текста — приложение занимает
+   * ровно вьюпорт, а прокручиваются внутренние панели (.editor-content и
+   * .history-panel). overflow: auto — предохранитель для очень коротких экранов.
+   */
+  height: 100dvh;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -143,15 +163,25 @@ body {
   flex-direction: column;
   gap: 0.75rem;
   min-height: 0;
+  /*
+   * Этап 6: прокрутку дают внутренние панели, а не страница. auto —
+   * предохранитель: при открытой клавиатуре на низких экранах .app-main
+   * прокрутится внутри, не трогая страницу.
+   */
+  overflow: auto;
 }
 
 .editor-panel {
-  flex: 0 0 auto;
+  /*
+   * Этап 6 (mobile-first): панель ввода занимает всё доступное место и
+   * сжимается при открытой клавиатуре; прокручивается .editor-content.
+   */
+  flex: 1 1 auto;
+  min-height: 0;
   background: var(--panel-bg);
   border: 1px solid var(--border);
   border-radius: 1rem;
   box-shadow: var(--shadow);
-  min-height: 16rem;
   display: flex;
   flex-direction: column;
 }
@@ -184,6 +214,15 @@ body {
   flex-direction: column;
   gap: 0.5rem;
   min-height: 8rem;
+  /*
+   * Этап 6: на мобиле история ограничена по высоте и прокручивается внутри,
+   * чтобы страница не росла при вводе текста; overscroll-behavior не даёт
+   * прокрутке «перетекать» на страницу.
+   */
+  flex: 0 0 auto;
+  max-height: 45dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .history-title {
@@ -238,5 +277,15 @@ body {
 .editor-panel::-webkit-scrollbar-track,
 .history-panel::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Этап 6: для пользователей с prefers-reduced-motion отключаем анимации. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 </style>

@@ -3,9 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="/favicon.ico" />
+    <!--
+      Этап 6 (полировка): interactive-widget=resizes-content — на Android
+      (Chrome 108+) layout viewport сжимается при открытии клавиатуры, поэтому
+      100dvh-раскладка адаптируется и страница не прокручивается при вводе.
+      На iOS и десктопе параметр игнорируется (безопасно).
+    -->
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#0e0f13" />
     <title>Z Route Redemption — редактор текста</title>

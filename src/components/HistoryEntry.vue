@@ -110,8 +110,9 @@ function onConfirmRemove(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  min-height: 36px;
+  /* Этап 6: тач-таргет ≥44px. */
+  min-width: 44px;
+  min-height: 44px;
   padding: 0.25rem;
   background: transparent;
   border: 1px solid transparent;
@@ -122,6 +123,9 @@ function onConfirmRemove(): void {
   transition:
     background 0.15s ease,
     border-color 0.15s ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .history-entry-delete:hover {
@@ -150,16 +154,26 @@ function onConfirmRemove(): void {
 
 .history-entry-confirm-cancel,
 .history-entry-confirm-ok {
-  min-height: 32px;
-  padding: 0.25rem 0.75rem;
+  /* Этап 6: тач-таргет ≥44px и внутри поповера. */
+  min-height: 44px;
+  padding: 0.25rem 1rem;
   border-radius: 0.375rem;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
   border: 1px solid var(--border);
   transition:
     opacity 0.15s ease,
     background 0.15s ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.history-entry-confirm-cancel:focus-visible,
+.history-entry-confirm-ok:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .history-entry-confirm-cancel {

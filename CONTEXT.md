@@ -1,7 +1,7 @@
 # CONTEXT — состояние проекта ad-editor
 
 > Файл-шпаргалка для быстрого входа в проект в новом диалоге.
-> Полный план работ — в [PLAN.md](PLAN.md). Дата актуализации: 2026-12-14.
+> Полный план работ — в [PLAN.md](PLAN.md). Дата актуализации: 2026-12-15.
 
 ## Что это
 
@@ -27,7 +27,7 @@ yarn lint         # oxlint --fix + eslint --fix --cache
 yarn format       # prettier --write src/
 ```
 
-Проверено: `yarn test:unit --run` → **166 тестов, 8 файлов, все зелёные** (2026-12-14).
+Проверено: `yarn test:unit --run` → **167 тестов, 8 файлов, все зелёные** (2026-12-15).
 
 ## Карта файлов
 
@@ -45,7 +45,7 @@ src/
     editorLink.ts          # ЧИСТАЯ логика ссылок на серверы: константы 97…111, сборка/парсинг тега <link=500&500&{N}>
     history.ts             # ЧИСТАЯ логика истории: localStorage (ключ 'ad-editor:history'), до 50 записей, формат даты
   stores/counter.ts        # ОСТАТОК шаблона, не используется (pinia в deps, но в main.ts не подключён)
-  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (13), TextEditor (30), HistoryPanel (8), App (7)
+  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (13), TextEditor (31), HistoryPanel (8), App (7)
 PLAN.md                    # план работ по этапам (источник требований)
 ```
 
@@ -100,7 +100,7 @@ PLAN.md                    # план работ по этапам (источн
 | 4б — Ссылки на серверы (селект 97…111, `<link=500&500&{N}>…</link>`, round-trip copy/paste) | ✅ готов (editorLink.ts + селект в TextEditor.vue) |
 | 4 — Native copy (обработчик `copy` на contenteditable → tagged-строка) | ✅ готов (TextEditor.vue `@copy` + serializeRange в editorCopy.ts) |
 | 5 — История записей (localStorage, до 50, запись после копирования, удаление с подтверждением) | ✅ готов (history.ts + HistoryPanel.vue + HistoryEntry.vue) |
-| 6 — Mobile-first полировка + проверки на устройствах | ⚠️ частично (тач-таргеты ≥44px в CSS есть; реальных проверок не было) |
+| 6 — Mobile-first полировка + проверки на устройствах | ⚠️ код готов (CSS-полировка + чек-лист), **ожидает проверки на реальных устройствах** |
 | 7 — GitHub Pages deploy (Actions workflow, `base: '/ad-editor/'`) | ❌ не сделан — нет `.github/`, нет `base` в vite.config.ts |
 
 Детали из плана, важные для этапов 4–5 (реализованы):
@@ -117,20 +117,66 @@ PLAN.md                    # план работ по этапам (источн
   битый JSON при чтении → `[]`. Десктоп: колонка истории с прокруткой
   (`.history-panel`, фикс. 640px, `max-height` + `overflow-y: auto`).
 
-## Незакоммиченные изменения (Этап 4 — native copy, тесты зелёные)
+### Mobile-first полировка (Этап 6) — код готов, устройства не проверены
 
-Этапы 4б (ссылки на серверы) и 5 (история) **закоммичены**: `add server select`
-(23845bd), `add history` (9e96589). Незакоммичен только **native copy (Этап 4)** —
-`git status`: изменены `TextEditor.vue` (обработчик `@copy` → `onNativeCopy`),
-`editorCopy.ts` (`serializeRange`), spec-файлы (`TextEditor.spec.ts`, `App.spec.ts`,
-`editorCopy.spec.ts`), `CONTEXT.md`, `README.md`. Суть: обработчик `@copy` на
-`.editor-content` кладёт в буфер tagged-строку (из выделения, если оно внутри окна и не
-свёрнуто, иначе из всего окна), эмитит `copied` → запись истории (как у кнопки), но без
-ElMessage (обратную связь даёт ОС); пустое окно не перехватывается. 166 тестов зелёные.
+Проверки на реальных iOS/Android и macOS/Windows-браузерах в этой среде выполнить
+нельзя — сделана CSS/раскладочная часть + чек-лист ручной проверки (ниже).
+
+- **Раскладка «страница не прокручивается при вводе»** (App.vue): `.app` —
+  `height: 100dvh` (+ `min-height: 100vh/dvh` как fallback), `overflow: auto`
+  (предохранитель для коротких экранов); `.app-main` — `overflow: auto`;
+  `.editor-panel` — `flex: 1 1 auto; min-height: 0` (сжимается с клавиатурой,
+  прокручивает `.editor-content`); `.history-panel` — `flex: 0 0 auto;
+  max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain`.
+  Десктопный блок `@media (min-width: 768px)` перекрывает эти значения как раньше.
+- **viewport** (index.html): добавлен `interactive-widget=resizes-content` —
+  Android (Chrome 108+) сжимает layout-viewport при открытии клавиатуры, т.е.
+  `100dvh`-раскладка адаптируется. iOS и десктоп параметр игнорируют.
+- **Тач-таргеты ≥44px**: `.toolbar-btn` 2.5rem→2.75rem (было ~40px),
+  `.server-select :deep(.el-select__wrapper)` min-height 44px (Element Plus
+  `large` — только 40px), `.history-entry-delete` 36px→44px, confirm-кнопки
+  поповеров 32px→44px. Кнопки: `touch-action: manipulation` (без двойного
+  тапа-зума), `user-select: none`, `:focus-visible` outline.
+- **Шрифт**: `.editor-content` — явный `font-size: 1rem` (16px — iOS не
+  приближает страницу при фокусе поля мельче 16px); `body` —
+  `text-size-adjust: 100%` (нет «раздувания» в альбомной ориентации).
+- **Прочее**: `::selection` — полупрозрачный акцент (в тёмной теме системный
+  цвет плохо читается); `@media (prefers-reduced-motion: reduce)` отключает
+  анимации; у окна ввода `autocorrect="off" autocapitalize="off"
+  spellcheck="false"` (тест «mobile-полировка» в TextEditor.spec.ts).
+
+**Чек-лист ручной проверки на устройствах** (пункты 2–3 плана этапа 6):
+
+- iOS Safari (iPhone): тап по окну ввода → клавиатура не прокручивает страницу
+  (на iOS `dvh` НЕ сжимается с клавиатурой — проверить, что панель истории не
+  перекрывает вводимый текст; при необходимости прокрутить `.app-main` вручную);
+  выделение текста (долгое нажатие → «Выделить всё») — системная подсветка
+  выделения на iOS не перекрывается `::selection` (known issue), проверить
+  читаемость; автозамена/автозаглавные не мешают вводу; кнопки тулбара и
+  «Копировать» нажимаются без зума.
+- Android Chrome: с клавиатурой (`interactive-widget=resizes-content`)
+  layout-viewport сжимается — страница не растёт, прокрутка внутри панелей;
+  подсветка выделения — наш `::selection` (полупрозрачный синий).
+- DevTools viewport (любой браузер): iPhone SE / iPad / Android пресеты —
+  раскладка не ломается, нет горизонтального скролла, тулбар переносится.
+- Десктоп: Chrome/Safari/Firefox/Edge на macOS/Windows — две колонки ≥768px,
+  прокрутка панелей, Ctrl/Cmd+C, focus-visible-обводки с клавиатуры.
+
+## Незакоммиченные изменения (Этап 6 — mobile-полировка, тесты зелёные)
+
+Этапы 4б, 5 и 4 (native copy) **закоммичены**: `add server select` (23845bd),
+`add history` (9e96589), `add native copy` (f31d2ae — закоммичен пользователем
+самостоятельно). Незакоммичена **полировка Этапа 6** — `git status`: изменены
+`index.html` (viewport), `src/App.vue` (раскладка, `::selection`,
+reduced-motion), `src/components/TextEditor.vue` (таргеты, атрибуты ввода,
+шрифт), `src/components/HistoryEntry.vue` (таргеты),
+`src/__tests__/TextEditor.spec.ts` (+1 тест mobile-атрибутов), `CONTEXT.md`,
+`README.md`. 167 тестов зелёные; type-check/lint/build — чисто.
 Коммита ещё нет — уточнить у пользователя, закоммитить ли.
 
-История коммитов (сверху вниз): `add history` → `add server select` → `fix paste bug` →
-`add paste formatting` → `add copy and clear buttons` → `add color picker` →
+История коммитов (сверху вниз): `add native copy` → `add history` →
+`add server select` → `fix paste bug` → `add paste formatting` →
+`add copy and clear buttons` → `add color picker` →
 `fix apply on empty selection` → `rename component` → `fix editor style appliance` →
 `add editor` → `add layout` → `init` → `Initial commit`.
 
@@ -151,10 +197,12 @@ ElMessage (обратную связь даёт ОС); пустое окно н�
 11. **Ссылка на сервер атомарна — вставка внутрь запрещена.** Две ссылки подряд не должны вкладываться: `<server-link>` внутри `<server-link>` даёт при копировании битую строку `<link=…><link=…>…</link>…</link>`. Два уровня защиты: (а) `onServerSelect` без сохранённого выделения ставит range в конец окна явным `setSelection`, а не `editor.focus()` — Chrome при focus() contenteditable ставит каретку в первую редактируемую позицию, т.е. внутрь первого элемента (существующей ссылки); (б) `insertFragmentAtCaret` перед вставкой вызывает `escapeServerLink` (editorLink.ts) — если точка вставки внутри ссылки (клик по ссылке, focus(), устаревший savedRange), она выносится сразу за ссылку. jsdom в `focus()` выделение не меняет — баг воспроизводится только ручной установкой Range внутрь текста ссылки (см. тесты «две ссылки подряд не вкладываются» и «выделение внутри ссылки»).
 12. **Тесты popover/teleport (история, «Очистить?»)**: контент popover рендерится через teleport в `document.body` — монтировать с `attachTo: document.body`, кликать триггер через `wrapper.get(...).trigger('click')` + `flushPromises()`, затем искать контент в `document.querySelector('.…-confirm-ok')` и кликать через `dispatchEvent(new MouseEvent('click', { bubbles: true }))`. Тесты истории дополнительно требуют `localStorage.clear()` в beforeEach/afterEach (хранилище — источник истины).
 13. **Native copy (Этап 4)**: обработчик `@copy` на `.editor-content` кладёт в буфер tagged-строку (из выделения, если оно внутри окна и не свёрнуто, иначе из всего окна), эмитит `copied` → запись истории (как у кнопки), но **без ElMessage** (обратную связь даёт ОС). Пустое окно не перехватывается — отдаём дефолту браузера. jsdom не поддерживает `ClipboardEvent` — в тестах синтетический `Event('copy', { bubbles, cancelable })` с подменённым `clipboardData` (спай `setData`), по образцу `dispatchPaste`. jsdom в `cloneContents` для частичного выделения внутри одного текстового узла клонирует текст **без обёрток-предков** (быстрый путь Range-impl) — поэтому тесты `serializeRange`/native copy используют диапазоны, накрывающие элемент целиком (реальные браузеры сохраняют `<b>`/цвет).
+14. **Mobile-раскладка (Этап 6)**: «страница не прокручивается» достигается только связкой `.app { height: 100dvh; overflow: auto }` + внутренние скролл-панели с `overscroll-behavior: contain` — если добавить новую панель/секцию, дать ей явный `min-height: 0`/`max-height`, иначе она «раздует» страницу. `interactive-widget=resizes-content` работает **только на Android Chrome 108+**; на iOS `dvh` не сжимается при открытии клавиатуры — это не баг кода, а ограничение платформы (учтено в чек-лисе). `::selection` не поддерживается iOS Safari — системная подсветка выделения.
 
 ## Что, вероятно, дальше
 
-Этапы 4, 4б (ссылки на серверы) и 5 (история в localStorage) **готовы**; 4б и 5 уже
-закоммичены. По порядку плана: **этап 7** (Pages deploy: `base: '/ad-editor/'` +
-GitHub Actions) → этап 6 (полировка). Перед началом — уточнить у пользователя,
-закоммитить ли изменения Этапа 4 (native copy).
+Этапы 4, 4б, 5 **готовы и закоммичены**; Этап 6 (mobile-полировка) — код готов,
+не закоммичен, **ожидает ручной проверки на реальных устройствах** (чек-лист в
+разделе «Mobile-first полировка»). По порядку плана дальше: **этап 7** (Pages
+deploy: `base: '/ad-editor/'` + GitHub Actions workflow). Перед началом —
+уточнить у пользователя, закоммитить ли изменения Этапа 6.

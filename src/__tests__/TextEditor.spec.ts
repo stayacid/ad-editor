@@ -648,3 +648,16 @@ describe('TextEditor — селект серверов (Этап 4б)', () => {
     wrapper.unmount()
   })
 })
+
+describe('TextEditor — mobile-полировка (Этап 6)', () => {
+  it('окно ввода отключает автозамену и автозаглавные iOS, spellcheck', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content')
+    // autocorrect/autocapitalize — iOS-специфичные атрибуты против «исправления»
+    // текста объявлений; spellcheck убирает красные подчёркивания на десктопе.
+    expect(editor.attributes('autocorrect')).toBe('off')
+    expect(editor.attributes('autocapitalize')).toBe('off')
+    expect(editor.attributes('spellcheck')).toBe('false')
+    wrapper.unmount()
+  })
+})
