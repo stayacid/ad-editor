@@ -34,12 +34,24 @@ WYSIWYG-редактор текста для игры **Z Route Redemption**.
 
 ```sh
 yarn install     # установка зависимостей
-yarn dev         # dev-сервер
+yarn dev         # dev-сервер (URL: http://localhost:5173/ad-editor/ — см. «Деплой»)
 yarn build       # type-check (vue-tsc) + vite build
 yarn test:unit   # юнит-тесты (Vitest; добавить --run для разового прогона)
 yarn lint        # oxlint + eslint
 yarn format      # prettier
 ```
+
+## Деплой
+
+GitHub Pages через GitHub Actions (`.github/workflows/deploy.yml`): push в `main`
+(или ручной запуск workflow) → `yarn install --frozen-lockfile` → `yarn build` →
+публикация `dist` на Pages.
+
+- URL: <https://stayacid.github.io/ad-editor/>
+- Однократная настройка: **Settings → Pages → Build and deployment →
+  Source: «GitHub Actions»** (без неё первый прогон workflow упадёт).
+- В `vite.config.ts` задан `base: '/ad-editor/'` (имя репозитория) — поэтому
+  dev-сервер и `yarn preview` тоже отдают сайт по пути `/ad-editor/`.
 
 ## Документация
 

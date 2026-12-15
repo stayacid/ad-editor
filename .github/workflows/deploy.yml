@@ -1,0 +1,57 @@
+# Деплой на GitHub Pages (Этап 7).
+# Триггер: push в main (или ручной запуск через workflow_dispatch).
+# Один раз в настройках репозитория: Settings → Pages →
+# Build and deployment → Source: «GitHub Actions».
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Права для деплоя артефакта на Pages (actions/deploy-pages).
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Один деплой за раз; идущий не прерываем, чтобы не оставить сайт в полусостоянии.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          # engines: ^22.18.0 || >=24.12.0
+          node-version: 22
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      # yarn build = type-check (vue-tsc) + vite build (параллельно, run-p).
+      - name: Build
+        run: yarn build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -20,7 +20,7 @@ GitHub Pages.
 - Стиль: Prettier (`semi: false`, `singleQuote`, `printWidth: 100`), oxlint + eslint.
 
 ```sh
-yarn dev          # dev-сервер
+yarn dev          # dev-сервер (URL: http://localhost:5173/ad-editor/ — см. base)
 yarn build        # type-check (vue-tsc) + vite build
 yarn test:unit    # vitest (добавлять --run для разового прогона)
 yarn lint         # oxlint --fix + eslint --fix --cache
@@ -100,8 +100,8 @@ PLAN.md                    # план работ по этапам (источн
 | 4б — Ссылки на серверы (селект 97…111, `<link=500&500&{N}>…</link>`, round-trip copy/paste) | ✅ готов (editorLink.ts + селект в TextEditor.vue) |
 | 4 — Native copy (обработчик `copy` на contenteditable → tagged-строка) | ✅ готов (TextEditor.vue `@copy` + serializeRange в editorCopy.ts) |
 | 5 — История записей (localStorage, до 50, запись после копирования, удаление с подтверждением) | ✅ готов (history.ts + HistoryPanel.vue + HistoryEntry.vue) |
-| 6 — Mobile-first полировка + проверки на устройствах | ⚠️ код готов (CSS-полировка + чек-лист), **ожидает проверки на реальных устройствах** |
-| 7 — GitHub Pages deploy (Actions workflow, `base: '/ad-editor/'`) | ❌ не сделан — нет `.github/`, нет `base` в vite.config.ts |
+| 6 — Mobile-first полировка + проверки на устройствах | ✅ код готов, закоммичен (d1feb53); **ожидает проверки на реальных устройствах** |
+| 7 — GitHub Pages deploy (Actions workflow, `base: '/ad-editor/'`) | ✅ код готов (`base` + `deploy.yml`), **ожидает первого деплоя и проверки URL** |
 
 Детали из плана, важные для этапов 4–5 (реализованы):
 - Запись в историю создаётся **после успешного копирования** текста: TextEditor
@@ -117,7 +117,7 @@ PLAN.md                    # план работ по этапам (источн
   битый JSON при чтении → `[]`. Десктоп: колонка истории с прокруткой
   (`.history-panel`, фикс. 640px, `max-height` + `overflow-y: auto`).
 
-### Mobile-first полировка (Этап 6) — код готов, устройства не проверены
+### Mobile-first полировка (Этап 6) — закоммичено (d1feb53), устройства не проверены
 
 Проверки на реальных iOS/Android и macOS/Windows-браузерах в этой среде выполнить
 нельзя — сделана CSS/раскладочная часть + чек-лист ручной проверки (ниже).
@@ -162,20 +162,45 @@ PLAN.md                    # план работ по этапам (источн
 - Десктоп: Chrome/Safari/Firefox/Edge на macOS/Windows — две колонки ≥768px,
   прокрутка панелей, Ctrl/Cmd+C, focus-visible-обводки с клавиатуры.
 
-## Незакоммиченные изменения (Этап 6 — mobile-полировка, тесты зелёные)
+### GitHub Pages deploy (Этап 7) — код готов, первого деплоя ещё не было
 
-Этапы 4б, 5 и 4 (native copy) **закоммичены**: `add server select` (23845bd),
-`add history` (9e96589), `add native copy` (f31d2ae — закоммичен пользователем
-самостоятельно). Незакоммичена **полировка Этапа 6** — `git status`: изменены
-`index.html` (viewport), `src/App.vue` (раскладка, `::selection`,
-reduced-motion), `src/components/TextEditor.vue` (таргеты, атрибуты ввода,
-шрифт), `src/components/HistoryEntry.vue` (таргеты),
-`src/__tests__/TextEditor.spec.ts` (+1 тест mobile-атрибутов), `CONTEXT.md`,
-`README.md`. 167 тестов зелёные; type-check/lint/build — чисто.
-Коммита ещё нет — уточнить у пользователя, закоммитить ли.
+- `vite.config.ts`: `base: '/ad-editor/'` (имя репозитория). Проверено: в
+  `dist/index.html` все пути — `/ad-editor/assets/…`, `/ad-editor/favicon.ico`.
+  **Побочный эффект**: dev-сервер и `yarn preview` тоже отдают сайт по пути
+  `/ad-editor/` (Vite печатает полный URL). Статический `base` выбран осознанно:
+  `vitest.config.ts` делает `mergeConfig(viteConfig, …)`, а vite-овский
+  `mergeConfig` принимает только объект — config-функция молча потеряла бы
+  плагины и алиас `@` в тестах.
+- `.github/workflows/deploy.yml`: push в `main` (+ `workflow_dispatch`) →
+  `actions/checkout@v4` → `setup-node@v4` (node 22, `cache: yarn`) →
+  `yarn install --frozen-lockfile` → `yarn build` (type-check + vite build) →
+  `configure-pages@v5` → `upload-pages-artifact@v3` (path `dist`) →
+  `deploy-pages@v4`. Permissions: `contents: read`, `pages: write`,
+  `id-token: write`; `concurrency: pages` с `cancel-in-progress: false`;
+  `environment: github-pages` с URL деплоя в выводе job'а.
+- Репозиторий **публичный**, ветка по умолчанию `main` — Pages на бесплатном
+  плане доступен.
+- **Однократно вручную** (без gh CLI из этой среды не сделать): Settings →
+  Pages → Build and deployment → **Source: «GitHub Actions»**. Без этого
+  первый прогон workflow упадёт с ошибкой конфигурации Pages.
+- URL после деплоя: `https://stayacid.github.io/ad-editor/`. Проверка (пункт 3
+  плана): после прогона Actions открыть URL, протестировать форматирование,
+  вставку ссылки, копирование, историю.
 
-История коммитов (сверху вниз): `add native copy` → `add history` →
-`add server select` → `fix paste bug` → `add paste formatting` →
+## Незакоммиченные изменения (Этап 7, тесты зелёные)
+
+Этапы 4б, 5, 4 (native copy) и 6 **закоммичены и запушены**: `add server select`
+(23845bd), `add history` (9e96589), `add native copy` (f31d2ae),
+`add mobile optimization` (d1feb53) — последние два пользователь закоммитил
+самостоятельно. Незакоммичен **Этап 7 (Pages deploy)** — `git status`:
+изменены `vite.config.ts` (`base: '/ad-editor/'`), `CONTEXT.md`, `README.md`;
+новый файл `.github/workflows/deploy.yml`. 167 тестов зелёные; type-check/lint —
+чисто; `yarn build` — пути в `dist` ребалятся на `/ad-editor/` (проверено в
+`dist/index.html`); YAML workflow провалидирован. Коммита ещё нет — уточнить у
+пользователя, закоммитить ли (после пуша в `main` workflow запустится сам).
+
+История коммитов (сверху вниз): `add mobile optimization` → `add native copy` →
+`add history` → `add server select` → `fix paste bug` → `add paste formatting` →
 `add copy and clear buttons` → `add color picker` →
 `fix apply on empty selection` → `rename component` → `fix editor style appliance` →
 `add editor` → `add layout` → `init` → `Initial commit`.
@@ -201,8 +226,12 @@ reduced-motion), `src/components/TextEditor.vue` (таргеты, атрибут
 
 ## Что, вероятно, дальше
 
-Этапы 4, 4б, 5 **готовы и закоммичены**; Этап 6 (mobile-полировка) — код готов,
-не закоммичен, **ожидает ручной проверки на реальных устройствах** (чек-лист в
-разделе «Mobile-first полировка»). По порядку плана дальше: **этап 7** (Pages
-deploy: `base: '/ad-editor/'` + GitHub Actions workflow). Перед началом —
-уточнить у пользователя, закоммитить ли изменения Этапа 6.
+**Все 7 этапов плана реализованы.** Этапы 4, 4б, 5, 6 закоммичены и запушены;
+этап 7 — код готов, не закоммичен. Осталось (вне кода):
+
+1. Закоммитить и запушить изменения этапа 7 (уточнить у пользователя; после
+   пуша workflow запустится автоматически).
+2. Однократно: Settings → Pages → Source: «GitHub Actions».
+3. После первого прогона workflow — проверка URL
+   `https://stayacid.github.io/ad-editor/` (пункт 3 этапа 7).
+4. Ручная проверка на реальных устройствах (чек-лист этапа 6).
