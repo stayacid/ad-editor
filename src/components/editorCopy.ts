@@ -1,11 +1,15 @@
 /**
- * Копирование текста из WYSIWYG-редактора (Этап 3 плана).
+ * Копирование текста из WYSIWYG-редактора (Этапы 3 и 4 плана).
  *
  * serializeEditor — сериализация DOM-содержимого окна ввода в tagged-строку:
  *   <b>…</b>, <i>…</i>, <s>…</s>, <u>…</u>, цвет текста вида <#fff>…</color>
  *   (трёхзначный hex — формат из плана) и ссылки на серверы вида
  *   <link=500&500&{N}>…</link> (Этап 4б). Функция не зависит от Vue и от
  *   window.getSelection, поэтому покрыта тестами (editorCopy.spec.ts).
+ *
+ * serializeRange — то же, но только для выделенного диапазона (Этап 4 —
+ * native copy Ctrl/Cmd+C): границы режутся браузером в cloneContents,
+ * поэтому фрагмент проходит через тот же сериализатор.
  *
  * copyToClipboard — navigator.clipboard.writeText с fallback на
  * textarea + document.execCommand('copy') для браузеров без Clipboard API
@@ -32,7 +36,7 @@ const BLOCK_TAGS = new Set([
   'PRE',
 ])
 
-function serializeChildren(el: HTMLElement): string {
+function serializeChildren(el: ParentNode): string {
   let out = ''
   for (const child of el.childNodes) out += serializeNode(child)
   return out
@@ -87,6 +91,17 @@ function serializeNode(node: Node): string {
  */
 export function serializeEditor(root: HTMLElement): string {
   return serializeChildren(root).replace(/\n+$/, '')
+}
+
+/**
+ * Собирает tagged-строку из выделенного диапазона (Этап 4 — native copy).
+ * cloneContents сам обрезает содержимое по границам диапазона (частично
+ * выделенные текстовые узлы режутся), поэтому фрагмент проходит через тот же
+ * сериализатор, что и всё окно: обёртки, цвет, ссылки и <br> обрабатываются
+ * одинаково. Хвостовые переводы строк отбрасываются, как в serializeEditor.
+ */
+export function serializeRange(range: Range): string {
+  return serializeChildren(range.cloneContents()).replace(/\n+$/, '')
 }
 
 /**

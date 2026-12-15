@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 
-import { copyToClipboard, serializeEditor } from '../components/editorCopy'
+import { copyToClipboard, serializeEditor, serializeRange } from '../components/editorCopy'
 
 /* ---------- тестовые утилиты ---------- */
 
@@ -163,6 +163,73 @@ describe('serializeEditor — переносы строк', () => {
   it('пустое окно даёт пустую строку', () => {
     const editor = makeEditor('')
     expect(serializeEditor(editor)).toBe('')
+  })
+})
+
+/* ---------- serializeRange: выделение (Этап 4 — native copy) ---------- */
+
+describe('serializeRange — выделение', () => {
+  /** Диапазон, покрывающий всё содержимое элемента. */
+  function selectAll(el: HTMLElement): Range {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return range
+  }
+
+  it('сериализует всё выделение с тегами форматирования', () => {
+    const editor = makeEditor('<b>важно</b> и обычный')
+    expect(serializeRange(selectAll(editor))).toBe('<b>важно</b> и обычный')
+  })
+
+  it('обрезает частично выделенный текст, сохраняя обёртку элемента', () => {
+    // Диапазон накрывает элемент <b> целиком и обрезает хвостовой текст по границе.
+    // Частичное выделение внутри одного текстового узла здесь не тестируется:
+    // jsdom в cloneContents клонирует такой текст без обёрток-предков (быстрый путь
+    // в Range-impl.js), тогда как реальные браузеры сохраняют <b>/<i>/цвет.
+    const editor = makeEditor('<b>абв</b>где')
+    const tail = editor.lastChild
+    expect(tail).toBeInstanceOf(Text)
+    const range = document.createRange()
+    range.setStart(editor, 0)
+    range.setEnd(tail!, 1)
+    expect(serializeRange(range)).toBe('<b>абв</b>г')
+  })
+
+  it('сохраняет цвет выделенного текста', () => {
+    const editor = makeEditor('<span style="color: #ff0000">красное</span>')
+    expect(serializeRange(selectAll(editor))).toBe('<#f00>красное</color>')
+  })
+
+  it('сериализует ссылку на сервер внутри выделения', () => {
+    const editor = makeEditor(
+      'до <server-link data-server="97">[ССЫЛКА НА 97 СЕРВЕР]</server-link> после',
+    )
+    expect(serializeRange(selectAll(editor))).toBe(
+      'до <link=500&500&97>[ССЫЛКА НА 97 СЕРВЕР]</link> после',
+    )
+  })
+
+  it('сериализует диапазон через несколько блочных детей', () => {
+    const editor = makeEditor('<div>строка1</div><div>строка2</div>')
+    expect(serializeRange(selectAll(editor))).toBe('строка1\nстрока2')
+  })
+
+  it('<br> внутри выделения превращается в перевод строки', () => {
+    const editor = makeEditor('строка1<br>строка2')
+    expect(serializeRange(selectAll(editor))).toBe('строка1\nстрока2')
+  })
+
+  it('хвостовые переводы строк выделения отбрасываются', () => {
+    const editor = makeEditor('текст<br>')
+    expect(serializeRange(selectAll(editor))).toBe('текст')
+  })
+
+  it('свёрнутый диапазон (каретка) даёт пустую строку', () => {
+    const editor = makeEditor('текст')
+    const range = document.createRange()
+    range.setStart(editor.firstChild!, 1)
+    range.setEnd(editor.firstChild!, 1)
+    expect(serializeRange(range)).toBe('')
   })
 })
 

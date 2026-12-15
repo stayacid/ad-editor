@@ -86,6 +86,38 @@ describe('App', () => {
     expect(stored[0]?.text).toBe('<b>важно</b>')
   })
 
+  it('native-копирование (Ctrl+C) создаёт запись истории', async () => {
+    // Native-копирование не использует navigator.clipboard — буфер пишется
+    // синхронно через clipboardData.setData, поэтому mockClipboard не нужен.
+    const wrapper = mountApp()
+
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = '<b>важно</b>'
+
+    // Выделяем всё содержимое окна ввода и симулируем Ctrl/Cmd+C.
+    const range = document.createRange()
+    range.selectNodeContents(editor)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    const setData = vi.fn<(format: string, data: string) => void>()
+    const event = new Event('copy', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { setData, getData: (): string => '' },
+    })
+    editor.dispatchEvent(event)
+    await flushPromises()
+
+    // В буфер обмена кладётся tagged-строка.
+    expect(setData).toHaveBeenCalledWith('text/plain', '<b>важно</b>')
+    // Запись появилась в истории и сохранена в localStorage.
+    expect(wrapper.findAll('.history-entry')).toHaveLength(1)
+    const stored = loadHistory()
+    expect(stored).toHaveLength(1)
+    expect(stored[0]?.text).toBe('<b>важно</b>')
+  })
+
   it('история загружается из localStorage при монтировании', () => {
     localStorage.setItem(
       HISTORY_STORAGE_KEY,

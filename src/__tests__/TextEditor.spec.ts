@@ -47,6 +47,25 @@ function dispatchPaste(editor: HTMLElement, data: { html?: string; text?: string
   editor.dispatchEvent(event)
 }
 
+/**
+ * Симулирует native-копирование (Ctrl/Cmd+C) с подменённым буфером обмена.
+ * jsdom не поддерживает ClipboardEvent, поэтому создаём обычный Event и
+ * подменяем его clipboardData на спай setData (по образцу dispatchPaste).
+ * Возвращает само событие (для проверки defaultPrevented) и спай setData.
+ */
+function dispatchCopy(editor: HTMLElement) {
+  const setData = vi.fn<(format: string, data: string) => void>()
+  const event = new Event('copy', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      setData,
+      getData: (): string => '',
+    },
+  })
+  editor.dispatchEvent(event)
+  return { event, setData }
+}
+
 beforeEach(() => {
   document.body.innerHTML = ''
 })
@@ -142,6 +161,97 @@ describe('TextEditor — событие copied (Этап 5)', () => {
     await flushPromises()
 
     expect(wrapper.emitted('copied')).toBeUndefined()
+    wrapper.unmount()
+  })
+})
+
+describe('TextEditor — native copy (Этап 4)', () => {
+  it('копирует tagged-строку выделения и эмитит copied', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = '<b>важно</b> и обычный'
+
+    // Выделяем всё содержимое окна ввода.
+    const range = document.createRange()
+    range.selectNodeContents(editor)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    const { event, setData } = dispatchCopy(editor)
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(setData).toHaveBeenCalledWith('text/plain', '<b>важно</b> и обычный')
+    expect(wrapper.emitted('copied')).toEqual([['<b>важно</b> и обычный']])
+    wrapper.unmount()
+  })
+
+  it('копирует всё окно при отсутствии выделения', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = '<i>курсив</i> текст'
+
+    // Нет выделения: removeAllRanges обнуляет rangeCount.
+    window.getSelection()?.removeAllRanges()
+
+    const { setData } = dispatchCopy(editor)
+
+    expect(setData).toHaveBeenCalledWith('text/plain', '<i>курсив</i> текст')
+    expect(wrapper.emitted('copied')).toEqual([['<i>курсив</i> текст']])
+    wrapper.unmount()
+  })
+
+  it('копирует только выделение, когда выделена часть окна', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = '<b>абв</b>где'
+
+    // Диапазон накрывает <b> целиком и обрезает хвостовой текст по границе.
+    const tail = editor.lastChild
+    const range = document.createRange()
+    range.setStart(editor, 0)
+    range.setEnd(tail!, 1)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    const { setData } = dispatchCopy(editor)
+
+    expect(setData).toHaveBeenCalledWith('text/plain', '<b>абв</b>г')
+    wrapper.unmount()
+  })
+
+  it('не перехватывает копирование при пустом окне', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    // Окно ввода пусто (innerHTML === '').
+
+    const { event, setData } = dispatchCopy(editor)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(setData).not.toHaveBeenCalled()
+    expect(wrapper.emitted('copied')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('копирует всё окно при выделении вне редактора', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = 'текст окна'
+
+    // Выделение вне окна ввода (в отдельном абзаце в body).
+    const outside = document.createElement('p')
+    outside.textContent = 'внешний текст'
+    document.body.appendChild(outside)
+    const range = document.createRange()
+    range.selectNodeContents(outside)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    const { setData } = dispatchCopy(editor)
+
+    expect(setData).toHaveBeenCalledWith('text/plain', 'текст окна')
     wrapper.unmount()
   })
 })

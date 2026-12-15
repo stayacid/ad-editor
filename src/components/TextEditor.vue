@@ -13,7 +13,7 @@ import {
   toggleColor as applyColorToggle,
   unwrapFullyCoveredWrappers,
 } from './editorFormat'
-import { copyToClipboard, serializeEditor } from './editorCopy'
+import { copyToClipboard, serializeEditor, serializeRange } from './editorCopy'
 import { looksLikeTaggedFormat, normalizePastedHtml, parseTaggedString } from './editorPaste'
 import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
 
@@ -42,6 +42,12 @@ import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
  * эмитится `copied` с tagged-строкой — из неё App.vue создаёт запись
  * истории (Этап 5).
  *
+ * Native-копирование (Ctrl/Cmd+C) в окне ввода (Этап 4): вместо сырого текста
+ * в буфер кладётся tagged-строка из выделения (если оно внутри окна и не
+ * свёрнуто) или из всего окна. Событие `copy` перехватывается, буфер
+ * перезаписывается через clipboardData.setData и эмитится тот же `copied`
+ * (без ElMessage — обратную связь пользователю даёт сама ОС).
+ *
  * Ссылки на серверы (Этап 4б): селект в тулбаре перечисляет серверы 97…111
  * (для экономии места отображаются только числа); при выборе опции в позицию
  * каретки вставляется элемент <server-link data-server="{N}">, который выглядит
@@ -50,7 +56,10 @@ import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
  */
 
 const emit = defineEmits<{
-  /** Текст успешно скопирован (Этап 5): tagged-строка для записи истории. */
+  /**
+   * Текст успешно скопирован (Этап 5): tagged-строка для записи истории.
+   * Эмитится и кнопкой «Копировать» (Этап 3), и native-копированием Ctrl/Cmd+C (Этап 4).
+   */
   copied: [tagged: string]
 }>()
 
@@ -361,6 +370,28 @@ async function onCopyClick(): Promise<void> {
   }
 }
 
+/**
+ * Native-копирование (Ctrl/Cmd+C) внутри окна ввода (Этап 4).
+ * В буфер вместо сырого текста кладётся tagged-строка: из выделения (если оно
+ * внутри окна и не свёрнуто) или из всего окна. Отличия от кнопки «Копировать»:
+ * нет ElMessage (обратную связь даёт ОС), а буфер пишется синхронно через
+ * clipboardData.setData. Пустое окно не перехватываем — отдаём дефолту браузера.
+ */
+function onNativeCopy(event: ClipboardEvent): void {
+  const editor = editorRef.value
+  if (!editor) return
+  const range = editorRange()
+  const hasSelection = range !== null && !range.collapsed
+  const tagged = hasSelection ? serializeRange(range) : serializeEditor(editor)
+  if (tagged === '') return
+  event.preventDefault()
+  const data = event.clipboardData
+  if (!data) return
+  data.setData('text/plain', tagged)
+  // Этап 5: native-копирование, как и кнопка, создаёт запись истории.
+  emit('copied', tagged)
+}
+
 /* ---------- очистка окна ввода ---------- */
 
 const clearConfirmVisible = ref(false)
@@ -483,6 +514,7 @@ onBeforeUnmount(() => {
       data-placeholder="Введите текст…"
       @input="onEditorInput"
       @paste="onPaste"
+      @copy="onNativeCopy"
       @mouseup="updateActiveFormats"
       @keyup="updateActiveFormats"
       @keydown="onEditorKeydown"
