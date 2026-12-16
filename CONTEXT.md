@@ -16,7 +16,7 @@ GitHub Pages.
 ## Стек и команды
 
 - Vue 3 (`<script setup>`) + TypeScript + Vite 8 + Element Plus (тёмная тема), yarn classic (1.22.22).
-- Node: `^22.18.0 || >=24.12.0`. Тесты: Vitest 4 + jsdom + @vue/test-utils.
+- Node: `^22.22.2 || >=24.15.0` (нижняя граница продиктована транзитивным `nopt@10.0.1`). Тесты: Vitest 4 + jsdom + @vue/test-utils.
 - Стиль: Prettier (`semi: false`, `singleQuote`, `printWidth: 100`), oxlint + eslint.
 
 ```sh
