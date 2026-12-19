@@ -58,6 +58,13 @@ import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
  * нативное меню выделения телефона всплывает над выделенным текстом и
  * перекрывает кнопки форматирования, если тулбар сверху панели.
  *
+ * Перенос строки (Enter): браузер по умолчанию оборачивает новую строку в
+ * <div>/<p>, а первая строка остаётся голым текстом — это расходилось с моделью
+ * редактора (перенос = <br>, сериализуется в '\n') и ломало сериализацию: голый
+ * текст первой строки склеивался со следующей. Перехватываем beforeinput
+ * (inputType 'insertParagraph') и вставляем <br> сами (insertLineBreak) —
+ * переносы строк едины для ввода, вставки и копирования.
+ *
  * Вставка из истории: App.vue вызывает exposed-метод insertFromHistory —
  * содержимое окна заменяется на текст записи истории (подтверждение
  * показывает HistoryEntry, кнопка «стрелочка вверх»).
@@ -195,6 +202,22 @@ function onEditorKeydown(event: KeyboardEvent): void {
   }
 }
 
+/**
+ * Перехват вставки абзаца (Enter) в окне ввода. Браузер по умолчанию оборачивает
+ * новую строку в <div> (Chrome) или <p>, а первая строка остаётся голым текстом —
+ * это расходилось с моделью редактора, где перенос строки — <br> (сериализуется в
+ * '\n'), и ломало сериализацию: голый текст первой строки склеивался со следующей.
+ * Перехватываем inputType 'insertParagraph' и вставляем <br> сами
+ * (insertLineBreak). IME-композицию не трогаем: при подтверждении ввода
+ * isComposing === true.
+ */
+function onEditorBeforeInput(event: Event): void {
+  const inputEvent = event as InputEvent
+  if (inputEvent.inputType !== 'insertParagraph' || inputEvent.isComposing) return
+  event.preventDefault()
+  insertLineBreak()
+}
+
 function onSelectionChange(): void {
   updateActiveFormats()
 }
@@ -250,6 +273,54 @@ function insertFragmentAtCaret(editor: HTMLElement, fragment: DocumentFragment):
   editor.focus({ preventScroll: true })
   sel.removeAllRanges()
   sel.addRange(caret)
+}
+
+/**
+ * Вставляет перенос строки <br> в позицию каретки (замещая выделение, если
+ * оно есть). Используется перехватом Enter (onEditorBeforeInput): браузер по
+ * умолчанию оборачивает новую строку в <div>/<p>, а первая строка остаётся
+ * голым текстом — это расходилось с моделью редактора (перенос = <br>,
+ * сериализуется в '\n') и ломало сериализацию: голый текст первой строки
+ * склеивался со следующей. <br> вставляется внутрь текущей обёртки
+ * (цвет/жирный), поэтому последующий ввод наследует форматирование строки.
+ */
+function insertLineBreak(): void {
+  const editor = editorRef.value
+  if (!editor) return
+  const sel = window.getSelection()
+  if (!sel) return
+
+  let range: Range
+  const existing = sel.rangeCount > 0 ? sel.getRangeAt(0) : null
+  if (existing && editor.contains(existing.commonAncestorContainer)) {
+    // Замещаем текущее выделение переносом строки.
+    range = existing.cloneRange()
+    // Если каретка внутри ссылки на сервер, выносим точку вставки за ссылку:
+    // ссылка атомарна, а вставка внутрь испортила бы текст ссылки.
+    range = escapeServerLink(editor, range)
+    // Обёртки старого форматирования, целиком покрытые выделением, снимаем до
+    // удаления содержимого: иначе они останутся пустыми и обернут ВЕСЬ
+    // последующий контент, унаследовав форматирование удалённого текста.
+    unwrapFullyCoveredWrappers(editor, range)
+    range.deleteContents()
+  } else {
+    // Выделения внутри окна нет — переносим в самый конец.
+    range = document.createRange()
+    range.selectNodeContents(editor)
+    range.collapse(false)
+  }
+
+  const br = document.createElement('br')
+  range.insertNode(br)
+
+  // Каретка — сразу после вставленного <br>.
+  const caret = document.createRange()
+  caret.setStartAfter(br)
+  caret.collapse(true)
+  editor.focus({ preventScroll: true })
+  sel.removeAllRanges()
+  sel.addRange(caret)
+  updateActiveFormats()
 }
 
 /**
@@ -476,6 +547,7 @@ onBeforeUnmount(() => {
       autocapitalize="off"
       spellcheck="false"
       @input="onEditorInput"
+      @beforeinput="onEditorBeforeInput"
       @paste="onPaste"
       @copy="onNativeCopy"
       @mouseup="updateActiveFormats"

@@ -200,7 +200,7 @@ PLAN.md                    # план работ по этапам (источн
   плана): после прогона Actions открыть URL, протестировать форматирование,
   вставку ссылки, копирование, историю.
 
-## Незакоммиченные изменения (фикс тулбара, тесты зелёные)
+## Незакоммиченные изменения (вставка истории + фикс переноса строк, тесты зелёные)
 
 Этапы 4б, 5, 4 (native copy), 6 и 7 **закоммичены и запушены**: `add server
 select` (23845bd), `add history` (9e96589), `add native copy` (f31d2ae),
@@ -214,11 +214,21 @@ select` (23845bd), `add history` (9e96589), `add native copy` (f31d2ae),
 под окно ввода: `border-bottom`→`border-top`, скругление верхних углов переехало
 на `.editor-content`) + тест порядка в `src/__tests__/TextEditor.spec.ts`.
 
-Незакоммичена фича «вставка записи истории в окно ввода»: `TextEditor.vue`
-(exposed `insertFromHistory`), `HistoryEntry.vue` (кнопка «стрелочка вверх» +
-popover-подтверждение, эмит `restore`), `HistoryPanel.vue` (ре-эмит `restore`),
-`App.vue` (editorRef + `onRestoreRecord`), тесты (+7: TextEditor 3, HistoryPanel 3,
-App 1). 175 тестов зелёные; type-check/lint — чисто; `yarn build` — ок.
+Незакоммичены две фичи (обе с зелёными тестами):
+
+1. **Вставка записи истории в окно ввода**: `TextEditor.vue` (exposed
+   `insertFromHistory`), `HistoryEntry.vue` (кнопка «стрелочка вверх» +
+   popover-подтверждение, эмит `restore`), `HistoryPanel.vue` (ре-эмит
+   `restore`), `App.vue` (editorRef + `onRestoreRecord`), тесты (+7: TextEditor 3,
+   HistoryPanel 3, App 1).
+2. **Фикс переноса строк (Enter → `<br>`)**: `TextEditor.vue` (`insertLineBreak` +
+   `onEditorBeforeInput` — перехват `beforeinput` с `inputType 'insertParagraph'`,
+   Range API), тесты (+6: TextEditor). Раньше браузер оборачивал 2-ю и
+   последующие строки в `<div>`, а 1-я оставалась голым текстом — сериализация
+   ломалась (1-я строка склеивалась со следующей). Теперь переносы едины: `<br>`
+   в DOM, `\n` в tagged-формате.
+
+Всего 181 тест зелёный; type-check/lint — чисто; `yarn build` — ок.
 
 История коммитов (сверху вниз): `move toolbar down` → `fix yarn.lock` →
 `run pipeline` → `add deploy` →
@@ -247,13 +257,15 @@ component` → `fix editor style appliance` → `add editor` → `add layout` �
 13. **Native copy (Этап 4)**: обработчик `@copy` на `.editor-content` кладёт в буфер tagged-строку (из выделения, если оно внутри окна и не свёрнуто, иначе из всего окна), эмитит `copied` → запись истории (как у кнопки), но **без ElMessage** (обратную связь даёт ОС). Пустое окно не перехватывается — отдаём дефолту браузера. jsdom не поддерживает `ClipboardEvent` — в тестах синтетический `Event('copy', { bubbles, cancelable })` с подменённым `clipboardData` (спай `setData`), по образцу `dispatchPaste`. jsdom в `cloneContents` для частичного выделения внутри одного текстового узла клонирует текст **без обёрток-предков** (быстрый путь Range-impl) — поэтому тесты `serializeRange`/native copy используют диапазоны, накрывающие элемент целиком (реальные браузеры сохраняют `<b>`/цвет).
 14. **Mobile-раскладка (Этап 6)**: «страница не прокручивается» достигается только связкой `.app { height: 100dvh; overflow: auto }` + внутренние скролл-панели с `overscroll-behavior: contain` — если добавить новую панель/секцию, дать ей явный `min-height: 0`/`max-height`, иначе она «раздует» страницу. `interactive-widget=resizes-content` работает **только на Android Chrome 108+**; на iOS `dvh` не сжимается при открытии клавиатуры — это не баг кода, а ограничение платформы (учтено в чек-лисе). `::selection` не поддерживается iOS Safari — системная подсветка выделения.
 15. **`nextTick` не экспортируется из `@vue/test-utils` 2.6.0** — импортировать из `vue`. Иконки: `@element-plus/icons-vue` НЕ в зависимостях — для кнопок-иконок использовать inline SVG (без новых зависимостей и пересборки lockfile).
+16. **Перенос строки — только `<br>` (Enter перехватывается).** Модель редактора: перенос строки = `<br>` в DOM = `\n` в tagged-формате (см. «Tagged-формат»). Браузерный contenteditable по умолчанию на Enter оборачивает 2-ю и последующие строки в `<div>`/`<p>`, а 1-я остаётся голым текстом — `serializeNode` для текста не добавляет `\n`, поэтому 1-я строка склеивалась со 2-й. Фикс: `onEditorBeforeInput` перехватывает `beforeinput` с `inputType 'insertParagraph'` (гейт `isComposing` — не мешать IME) и сам вставляет `<br>` (`insertLineBreak`, Range API, как `insertFragmentAtCaret`: `escapeServerLink` + `unwrapFullyCoveredWrappers` + замена выделения). `<br>` вставляется ВНУТРЬ текущей обёртки (цвет/жирный), поэтому последующий ввод наследует форматирование строки. jsdom не эмулирует дефолтный Enter — в тестах синтетический `Event('beforeinput')` с подменённым `inputType` (по образцу `dispatchPaste`).
 
 ## Что, вероятно, дальше
 
 **Все 7 этапов плана реализованы, закоммичены и запушены** (включая фикс
-yarn.lock 471f64e и фикс тулбара e7362ba). Незакоммичена фича «вставка записи
-истории в окно ввода» (кнопка «стрелочка вверх» + подтверждение) — закоммитить
-по согласованию с пользователем. Осталось (вне кода):
+yarn.lock 471f64e и фикс тулбара e7362ba). Незакоммичены две фичи: «вставка
+записи истории в окно ввода» (кнопка «стрелочка вверх» + подтверждение) и фикс
+переноса строк (Enter → `<br>`) — закоммитить по согласованию с пользователем.
+Осталось (вне кода):
 
 1. Проверить прогон Pages workflow после 471f64e (Actions) и URL
    `https://stayacid.github.io/ad-editor/` (пункт 3 этапа 7).

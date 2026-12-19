@@ -67,6 +67,33 @@ function dispatchCopy(editor: HTMLElement) {
   return { event, setData }
 }
 
+/**
+ * Симулирует событие beforeinput с указанным inputType (например,
+ * 'insertParagraph' для Enter). jsdom не поддерживает InputEvent с inputType,
+ * поэтому создаём обычный Event и подменяем свойство inputType (по образцу
+ * dispatchPaste/dispatchCopy). Возвращает само событие (для проверки
+ * defaultPrevented).
+ */
+function dispatchBeforeInput(editor: HTMLElement, inputType: string): Event {
+  const event = new Event('beforeinput', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'inputType', { value: inputType })
+  editor.dispatchEvent(event)
+  return event
+}
+
+/**
+ * Ставит каретку в самый конец содержимого окна ввода (выделение свёрнуто).
+ * jsdom поддерживает программный Selection, поэтому используем Range API.
+ */
+function placeCaretAtEnd(editor: HTMLElement): void {
+  const range = document.createRange()
+  range.selectNodeContents(editor)
+  range.collapse(false)
+  const sel = window.getSelection()
+  sel?.removeAllRanges()
+  sel?.addRange(range)
+}
+
 beforeEach(() => {
   document.body.innerHTML = ''
 })
@@ -722,6 +749,127 @@ describe('TextEditor — вставка записи истории (insertFromH
     await flushPromises()
 
     expect(writeText).toHaveBeenCalledWith(tagged)
+    wrapper.unmount()
+  })
+})
+
+describe('TextEditor — перенос строки (Enter)', () => {
+  it('Enter вставляет <br> и предотвращает дефолт браузера (без обёртки в <div>)', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = 'первая строка'
+    placeCaretAtEnd(editor)
+
+    const event = dispatchBeforeInput(editor, 'insertParagraph')
+
+    // Дефолт браузера (обёртка новой строки в <div>) отменён.
+    expect(event.defaultPrevented).toBe(true)
+    // Перенос — <br>, а не <div>/<p>.
+    expect(editor.querySelector('div')).toBeNull()
+    expect(editor.querySelector('p')).toBeNull()
+    expect(editor.querySelector('br')).not.toBeNull()
+    expect(editor.innerHTML).toBe('первая строка<br>')
+    wrapper.unmount()
+  })
+
+  it('несколько Enter создают несколько <br> (строки не склеиваются)', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    // Эмулируем ввод трёх строк с переносами между ними.
+    editor.innerHTML = 'строка1'
+    placeCaretAtEnd(editor)
+    dispatchBeforeInput(editor, 'insertParagraph')
+    editor.appendChild(document.createTextNode('строка2'))
+    placeCaretAtEnd(editor)
+    dispatchBeforeInput(editor, 'insertParagraph')
+    editor.appendChild(document.createTextNode('строка3'))
+
+    expect(editor.querySelectorAll('br')).toHaveLength(2)
+    expect(editor.querySelector('div')).toBeNull()
+    expect(editor.innerHTML).toBe('строка1<br>строка2<br>строка3')
+    wrapper.unmount()
+  })
+
+  it('Enter с выделением замещает выделение <br>', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = 'первая вторая'
+    // Выделяем « вторая» (пробел + слово) в текстовом узле.
+    const text = editor.firstChild as Text
+    const range = document.createRange()
+    range.setStart(text, 6)
+    range.setEnd(text, 13)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    const event = dispatchBeforeInput(editor, 'insertParagraph')
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(editor.querySelector('br')).not.toBeNull()
+    // Выделенный текст удалён, остался только префикс до выделения.
+    expect(editor.textContent).toBe('первая')
+    wrapper.unmount()
+  })
+
+  it('Enter внутри цветного фрагмента вставляет <br> внутрь обёртки (непрерывность формата)', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = '<span style="color: rgb(255, 0, 0)">красный</span>'
+    // Каретка в конец цветного текста (внутри span).
+    const span = editor.querySelector('span')!
+    const text = span.firstChild as Text
+    const range = document.createRange()
+    range.setStart(text, (text.data ?? '').length)
+    range.collapse(true)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+
+    dispatchBeforeInput(editor, 'insertParagraph')
+
+    // <br> внутри span — последующий ввод унаследует цвет.
+    expect(span.querySelector('br')).not.toBeNull()
+    expect(editor.querySelector('div')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('другие inputType не перехватываются (insertText)', () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = 'текст'
+    placeCaretAtEnd(editor)
+
+    const event = dispatchBeforeInput(editor, 'insertText')
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(editor.querySelector('br')).toBeNull()
+    expect(editor.innerHTML).toBe('текст')
+    wrapper.unmount()
+  })
+
+  it('round-trip: Enter-переносы копируются как \\n, строки не склеиваются', async () => {
+    const writeText = mockClipboard(() => Promise.resolve())
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+
+    // Эмулируем ввод: «строка1», Enter (<br>), «строка2», Enter, «строка3».
+    editor.innerHTML = 'строка1'
+    placeCaretAtEnd(editor)
+    dispatchBeforeInput(editor, 'insertParagraph')
+    editor.appendChild(document.createTextNode('строка2'))
+    placeCaretAtEnd(editor)
+    dispatchBeforeInput(editor, 'insertParagraph')
+    editor.appendChild(document.createTextNode('строка3'))
+
+    await wrapper.get('.editor-content').trigger('input')
+    await wrapper.get('.copy-btn').trigger('click')
+    await flushPromises()
+
+    // Раньше голый текст первой строки склеивался со следующей (баг) — теперь
+    // каждая строка отделана \n.
+    expect(writeText).toHaveBeenCalledWith('строка1\nстрока2\nстрока3')
     wrapper.unmount()
   })
 })
