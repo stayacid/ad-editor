@@ -101,7 +101,7 @@ PLAN.md                    # план работ по этапам (источн
 | 4 — Native copy (обработчик `copy` на contenteditable → tagged-строка) | ✅ готов (TextEditor.vue `@copy` + serializeRange в editorCopy.ts) |
 | 5 — История записей (localStorage, до 50, запись после копирования, удаление с подтверждением) | ✅ готов (history.ts + HistoryPanel.vue + HistoryEntry.vue) |
 | 5+ — Вставка записи истории в окно ввода (кнопка «стрелочка вверх», подтверждение «Вставить текст в окно ввода?») | ✅ готов (HistoryEntry → HistoryPanel → App → TextEditor.insertFromHistory) |
-| 6 — Mobile-first полировка + проверки на устройствах | ✅ код готов, закоммичен (d1feb53); **ожидает проверки на реальных устройствах** |
+| 6 — Mobile-first полировка + проверки на устройствах | ✅ код готов; **ожидает проверки на реальных устройствах** |
 | 7 — GitHub Pages deploy (Actions workflow, `base: '/ad-editor/'`) | ✅ код готов (`base` + `deploy.yml`), **ожидает первого деплоя и проверки URL** |
 
 Детали из плана, важные для этапов 4–5 (реализованы):
@@ -125,7 +125,7 @@ PLAN.md                    # план работ по этапам (источн
   битый JSON при чтении → `[]`. Десктоп: колонка истории с прокруткой
   (`.history-panel`, фикс. 640px, `max-height` + `overflow-y: auto`).
 
-### Mobile-first полировка (Этап 6) — закоммичено (d1feb53), устройства не проверены
+### Mobile-first полировка (Этап 6) — устройства не проверены
 
 Проверки на реальных iOS/Android и macOS/Windows-браузерах в этой среде выполнить
 нельзя — сделана CSS/раскладочная часть + чек-лист ручной проверки (ниже).
@@ -175,7 +175,7 @@ PLAN.md                    # план работ по этапам (источн
 - Десктоп: Chrome/Safari/Firefox/Edge на macOS/Windows — две колонки ≥768px,
   прокрутка панелей, Ctrl/Cmd+C, focus-visible-обводки с клавиатуры.
 
-### GitHub Pages deploy (Этап 7) — закоммичен и запушен; первый прогон упал на lockfile, фикс запушен
+### GitHub Pages deploy (Этап 7)
 
 - `vite.config.ts`: `base: '/ad-editor/'` (имя репозитория). Проверено: в
   `dist/index.html` все пути — `/ad-editor/assets/…`, `/ad-editor/favicon.ico`.
@@ -191,6 +191,9 @@ PLAN.md                    # план работ по этапам (источн
   `deploy-pages@v4`. Permissions: `contents: read`, `pages: write`,
   `id-token: write`; `concurrency: pages` с `cancel-in-progress: false`;
   `environment: github-pages` с URL деплоя в выводе job'а.
+- CI ставит зависимости через `yarn install --frozen-lockfile`, поэтому `yarn.lock`
+  должен быть в репозитории и согласован с `package.json` — иначе прогон падает
+  (первый прогон упал на пропущенном паттерне в lockfile).
 - Репозиторий **публичный**, ветка по умолчанию `main` — Pages на бесплатном
   плане доступен.
 - **Однократно вручную** (без gh CLI из этой среды не сделать): Settings →
@@ -199,44 +202,6 @@ PLAN.md                    # план работ по этапам (источн
 - URL после деплоя: `https://stayacid.github.io/ad-editor/`. Проверка (пункт 3
   плана): после прогона Actions открыть URL, протестировать форматирование,
   вставку ссылки, копирование, историю.
-
-## Незакоммиченные изменения (вставка истории + фикс переноса строк, тесты зелёные)
-
-Этапы 4б, 5, 4 (native copy), 6 и 7 **закоммичены и запушены**: `add server
-select` (23845bd), `add history` (9e96589), `add native copy` (f31d2ae),
-`add mobile optimization` (d1feb53), `add deploy` (dedcf3a), `run pipeline`
-(e092ede), `fix yarn.lock` (471f64e — дописан пропущенный паттерн
-`@vue/devtools-api@^8.2.1` в yarn.lock + engines `^22.22.2 || >=24.15.0`).
-Первый прогон Pages workflow (e092ede) упал на `yarn install --frozen-lockfile`
-— после пуша 471f64e CI должен пройти; статус проверить в Actions и на URL.
-
-Фикс тулбара (mobile) закоммичен: `e7362ba move toolbar down` (тулбар перенесён
-под окно ввода: `border-bottom`→`border-top`, скругление верхних углов переехало
-на `.editor-content`) + тест порядка в `src/__tests__/TextEditor.spec.ts`.
-
-Незакоммичены две фичи (обе с зелёными тестами):
-
-1. **Вставка записи истории в окно ввода**: `TextEditor.vue` (exposed
-   `insertFromHistory`), `HistoryEntry.vue` (кнопка «стрелочка вверх» +
-   popover-подтверждение, эмит `restore`), `HistoryPanel.vue` (ре-эмит
-   `restore`), `App.vue` (editorRef + `onRestoreRecord`), тесты (+7: TextEditor 3,
-   HistoryPanel 3, App 1).
-2. **Фикс переноса строк (Enter → `<br>`)**: `TextEditor.vue` (`insertLineBreak` +
-   `onEditorBeforeInput` — перехват `beforeinput` с `inputType 'insertParagraph'`,
-   Range API), тесты (+6: TextEditor). Раньше браузер оборачивал 2-ю и
-   последующие строки в `<div>`, а 1-я оставалась голым текстом — сериализация
-   ломалась (1-я строка склеивалась со следующей). Теперь переносы едины: `<br>`
-   в DOM, `\n` в tagged-формате.
-
-Всего 181 тест зелёный; type-check/lint — чисто; `yarn build` — ок.
-
-История коммитов (сверху вниз): `move toolbar down` → `fix yarn.lock` →
-`run pipeline` → `add deploy` →
-`add mobile optimization` → `add native copy` → `add history` → `add server
-select` → `fix paste bug` → `add paste formatting` → `add copy and clear
-buttons` → `add color picker` → `fix apply on empty selection` → `rename
-component` → `fix editor style appliance` → `add editor` → `add layout` →
-`init` → `Initial commit`.
 
 ## Подводные камни (не переизобретать)
 
@@ -261,13 +226,9 @@ component` → `fix editor style appliance` → `add editor` → `add layout` �
 
 ## Что, вероятно, дальше
 
-**Все 7 этапов плана реализованы, закоммичены и запушены** (включая фикс
-yarn.lock 471f64e и фикс тулбара e7362ba). Незакоммичены две фичи: «вставка
-записи истории в окно ввода» (кнопка «стрелочка вверх» + подтверждение) и фикс
-переноса строк (Enter → `<br>`) — закоммитить по согласованию с пользователем.
-Осталось (вне кода):
+Все 7 этапов плана реализованы. Осталось (вне кода):
 
-1. Проверить прогон Pages workflow после 471f64e (Actions) и URL
+1. Проверить прогон Pages workflow (Actions) и URL
    `https://stayacid.github.io/ad-editor/` (пункт 3 этапа 7).
 2. Однократно, если ещё не сделано: Settings → Pages → Source: «GitHub Actions».
 3. Ручная проверка на реальных устройствах (чек-лист этапа 6) — особенно
