@@ -53,6 +53,10 @@ import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
  * каретки вставляется элемент <server-link data-server="{N}">, который выглядит
  * как простой текст «[ССЫЛКА НА {N} СЕРВЕР]». При копировании сериализуется в
  * <link=500&500&{N}>…</link> (см. editorLink/editorCopy/editorPaste).
+ *
+ * Раскладка тулбара (mobile): тулбар форматирования находится ПОД окном ввода —
+ * нативное меню выделения телефона всплывает над выделенным текстом и
+ * перекрывает кнопки форматирования, если тулбар сверху панели.
  */
 
 const emit = defineEmits<{
@@ -419,7 +423,33 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="editor-container">
-    <!-- Тулбар -->
+    <!--
+      Окно ввода.
+      Этап 6 (mobile): autocorrect/autocapitalize отключают автозамену и
+      автозаглавные буквы iOS (играют против текста объявлений), spellcheck
+      убирает красные подчёркивания на десктопе.
+    -->
+    <div
+      ref="editorRef"
+      class="editor-content"
+      contenteditable="true"
+      data-placeholder="Введите текст…"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
+      @input="onEditorInput"
+      @paste="onPaste"
+      @copy="onNativeCopy"
+      @mouseup="updateActiveFormats"
+      @keyup="updateActiveFormats"
+      @keydown="onEditorKeydown"
+    ></div>
+
+    <!--
+      Тулбар под окном ввода: на мобильных нативное меню выделения телефона
+      всплывает над выделенным текстом и перекрывает кнопки форматирования,
+      если тулбар находится над окном ввода.
+    -->
     <div class="editor-toolbar" role="toolbar" aria-label="Форматирование текста">
       <div class="toolbar-group">
         <button
@@ -506,28 +536,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!--
-      Окно ввода.
-      Этап 6 (mobile): autocorrect/autocapitalize отключают автозамену и
-      автозаглавные буквы iOS (играют против текста объявлений), spellcheck
-      убирает красные подчёркивания на десктопе.
-    -->
-    <div
-      ref="editorRef"
-      class="editor-content"
-      contenteditable="true"
-      data-placeholder="Введите текст…"
-      autocorrect="off"
-      autocapitalize="off"
-      spellcheck="false"
-      @input="onEditorInput"
-      @paste="onPaste"
-      @copy="onNativeCopy"
-      @mouseup="updateActiveFormats"
-      @keyup="updateActiveFormats"
-      @keydown="onEditorKeydown"
-    ></div>
-
     <!-- Кнопки под окном ввода (Этап 3) -->
     <div class="editor-footer">
       <el-popover
@@ -579,8 +587,8 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 0.5rem;
   background: var(--panel-bg);
-  border-bottom: 1px solid var(--border);
-  border-radius: 1rem 1rem 0 0;
+  /* Тулбар под окном ввода: отделить его от окна — рамкой сверху. */
+  border-top: 1px solid var(--border);
   gap: 0.5rem;
   flex-wrap: wrap;
 }
@@ -684,6 +692,8 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   outline: none;
   background: var(--panel-bg);
+  /* Верх панели — окно ввода (тулбар перенесён под него): скругляем верхние углы. */
+  border-radius: 1rem 1rem 0 0;
   /*
    * Этап 6: явные 16px — iOS не приближает страницу при фокусе поля с
    * font-size < 16px; минимальная высота мала, т.к. панель ввода сжимается

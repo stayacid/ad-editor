@@ -36,7 +36,7 @@ src/
   main.ts                  # createApp + ElementPlus (полная установка + dark css-vars)
   App.vue                  # layout mobile-first: header, editor-panel, history-panel; состояние истории (records) + wiring
   components/
-    TextEditor.vue         # UI редактора: тулбар (форматы, цвет, селект серверов), contenteditable, кнопки «Копировать»/«Очистить»; эмитит `copied`
+    TextEditor.vue         # UI редактора: contenteditable, тулбар (форматы, цвет, селект серверов) под окном ввода, кнопки «Копировать»/«Очистить»; эмитит `copied`
     HistoryPanel.vue       # список истории: пустое состояние + v-for по записям (Этап 5)
     HistoryEntry.vue       # карточка записи: форматированный рендер (parseTaggedString), дата, удаление через popover-подтверждение
     editorFormat.ts        # ЧИСТАЯ логика toggle-форматирования (Range API, без Vue/execCommand)
@@ -144,6 +144,11 @@ PLAN.md                    # план работ по этапам (источн
   цвет плохо читается); `@media (prefers-reduced-motion: reduce)` отключает
   анимации; у окна ввода `autocorrect="off" autocapitalize="off"
   spellcheck="false"` (тест «mobile-полировка» в TextEditor.spec.ts).
+- **Тулбар под окном ввода** (fix после Этапа 6): нативное меню выделения
+  телефона всплывает над выделенным текстом и перекрывало кнопки
+  форматирования, пока тулбар был сверху панели. Порядок в `.editor-container`
+  теперь: окно ввода → тулбар → кнопки «Очистить»/«Копировать»
+  (тест «тулбар форматирования расположен под окном ввода»).
 
 **Чек-лист ручной проверки на устройствах** (пункты 2–3 плана этапа 6):
 
@@ -162,7 +167,7 @@ PLAN.md                    # план работ по этапам (источн
 - Десктоп: Chrome/Safari/Firefox/Edge на macOS/Windows — две колонки ≥768px,
   прокрутка панелей, Ctrl/Cmd+C, focus-visible-обводки с клавиатуры.
 
-### GitHub Pages deploy (Этап 7) — код готов, первого деплоя ещё не было
+### GitHub Pages deploy (Этап 7) — закоммичен и запушен; первый прогон упал на lockfile, фикс запушен
 
 - `vite.config.ts`: `base: '/ad-editor/'` (имя репозитория). Проверено: в
   `dist/index.html` все пути — `/ad-editor/assets/…`, `/ad-editor/favicon.ico`.
@@ -187,23 +192,28 @@ PLAN.md                    # план работ по этапам (источн
   плана): после прогона Actions открыть URL, протестировать форматирование,
   вставку ссылки, копирование, историю.
 
-## Незакоммиченные изменения (Этап 7, тесты зелёные)
+## Незакоммиченные изменения (фикс тулбара, тесты зелёные)
 
-Этапы 4б, 5, 4 (native copy) и 6 **закоммичены и запушены**: `add server select`
-(23845bd), `add history` (9e96589), `add native copy` (f31d2ae),
-`add mobile optimization` (d1feb53) — последние два пользователь закоммитил
-самостоятельно. Незакоммичен **Этап 7 (Pages deploy)** — `git status`:
-изменены `vite.config.ts` (`base: '/ad-editor/'`), `CONTEXT.md`, `README.md`;
-новый файл `.github/workflows/deploy.yml`. 167 тестов зелёные; type-check/lint —
-чисто; `yarn build` — пути в `dist` ребалятся на `/ad-editor/` (проверено в
-`dist/index.html`); YAML workflow провалидирован. Коммита ещё нет — уточнить у
-пользователя, закоммитить ли (после пуша в `main` workflow запустится сам).
+Этапы 4б, 5, 4 (native copy), 6 и 7 **закоммичены и запушены**: `add server
+select` (23845bd), `add history` (9e96589), `add native copy` (f31d2ae),
+`add mobile optimization` (d1feb53), `add deploy` (dedcf3a), `run pipeline`
+(e092ede), `fix yarn.lock` (471f64e — дописан пропущенный паттерн
+`@vue/devtools-api@^8.2.1` в yarn.lock + engines `^22.22.2 || >=24.15.0`).
+Первый прогон Pages workflow (e092ede) упал на `yarn install --frozen-lockfile`
+— после пуша 471f64e CI должен пройти; статус проверить в Actions и на URL.
 
-История коммитов (сверху вниз): `add mobile optimization` → `add native copy` →
-`add history` → `add server select` → `fix paste bug` → `add paste formatting` →
-`add copy and clear buttons` → `add color picker` →
-`fix apply on empty selection` → `rename component` → `fix editor style appliance` →
-`add editor` → `add layout` → `init` → `Initial commit`.
+Незакоммичен **фикс тулбара (mobile)**: `src/components/TextEditor.vue`
+(тулбар перенесён под окно ввода: `border-bottom`→`border-top`, скругление
+верхних углов переехало на `.editor-content`) и тест порядка в
+`src/__tests__/TextEditor.spec.ts`. 168 тестов зелёные; type-check/lint —
+чисто; `yarn build` — ок.
+
+История коммитов (сверху вниз): `fix yarn.lock` → `run pipeline` → `add deploy` →
+`add mobile optimization` → `add native copy` → `add history` → `add server
+select` → `fix paste bug` → `add paste formatting` → `add copy and clear
+buttons` → `add color picker` → `fix apply on empty selection` → `rename
+component` → `fix editor style appliance` → `add editor` → `add layout` →
+`init` → `Initial commit`.
 
 ## Подводные камни (не переизобретать)
 
@@ -226,12 +236,12 @@ PLAN.md                    # план работ по этапам (источн
 
 ## Что, вероятно, дальше
 
-**Все 7 этапов плана реализованы.** Этапы 4, 4б, 5, 6 закоммичены и запушены;
-этап 7 — код готов, не закоммичен. Осталось (вне кода):
+**Все 7 этапов плана реализованы, закоммичены и запушены** (включая фикс
+yarn.lock 471f64e). Незакоммичен фикс тулбара (mobile) — закоммитить по
+согласованию с пользователем. Осталось (вне кода):
 
-1. Закоммитить и запушить изменения этапа 7 (уточнить у пользователя; после
-   пуша workflow запустится автоматически).
-2. Однократно: Settings → Pages → Source: «GitHub Actions».
-3. После первого прогона workflow — проверка URL
+1. Проверить прогон Pages workflow после 471f64e (Actions) и URL
    `https://stayacid.github.io/ad-editor/` (пункт 3 этапа 7).
-4. Ручная проверка на реальных устройствах (чек-лист этапа 6).
+2. Однократно, если ещё не сделано: Settings → Pages → Source: «GitHub Actions».
+3. Ручная проверка на реальных устройствах (чек-лист этапа 6) — особенно
+   тулбар под окном ввода: нативное меню выделения больше не перекрывает кнопки.

@@ -660,4 +660,19 @@ describe('TextEditor — mobile-полировка (Этап 6)', () => {
     expect(editor.attributes('spellcheck')).toBe('false')
     wrapper.unmount()
   })
+
+  it('тулбар форматирования расположен под окном ввода', () => {
+    const wrapper = mountEditor()
+    const root = wrapper.vm.$el as HTMLElement
+    const content = root.querySelector('.editor-content')
+    const toolbar = root.querySelector('.editor-toolbar')
+    expect(content).toBeTruthy()
+    expect(toolbar).toBeTruthy()
+    // Тулбар идёт после окна ввода в DOM: нативное меню выделения телефона
+    // всплывает над выделенным текстом и перекрывает кнопки, если тулбар сверху.
+    expect(
+      content!.compareDocumentPosition(toolbar!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    wrapper.unmount()
+  })
 })
