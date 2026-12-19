@@ -1,7 +1,7 @@
 # CONTEXT — состояние проекта ad-editor
 
 > Файл-шпаргалка для быстрого входа в проект в новом диалоге.
-> Полный план работ — в [PLAN.md](PLAN.md). Дата актуализации: 2026-12-15.
+> Полный план работ — в [PLAN.md](PLAN.md). Дата актуализации: 2026-12-19.
 
 ## Что это
 
@@ -27,25 +27,25 @@ yarn lint         # oxlint --fix + eslint --fix --cache
 yarn format       # prettier --write src/
 ```
 
-Проверено: `yarn test:unit --run` → **167 тестов, 8 файлов, все зелёные** (2026-12-15).
+Проверено: `yarn test:unit --run` → **175 тестов, 8 файлов, все зелёные** (2026-12-19).
 
 ## Карта файлов
 
 ```
 src/
   main.ts                  # createApp + ElementPlus (полная установка + dark css-vars)
-  App.vue                  # layout mobile-first: header, editor-panel, history-panel; состояние истории (records) + wiring
+  App.vue                  # layout mobile-first: header, editor-panel, history-panel; состояние истории (records) + wiring; editorRef → insertFromHistory при restore
   components/
-    TextEditor.vue         # UI редактора: contenteditable, тулбар (форматы, цвет, селект серверов) под окном ввода, кнопки «Копировать»/«Очистить»; эмитит `copied`
-    HistoryPanel.vue       # список истории: пустое состояние + v-for по записям (Этап 5)
-    HistoryEntry.vue       # карточка записи: форматированный рендер (parseTaggedString), дата, удаление через popover-подтверждение
+    TextEditor.vue         # UI редактора: contenteditable, тулбар (форматы, цвет, селект серверов) под окном ввода, кнопки «Копировать»/«Очистить»; эмитит `copied`; defineExpose({ insertFromHistory }) — замена содержимого окна текстом записи истории
+    HistoryPanel.vue       # список истории: пустое состояние + v-for по записям (Этап 5); ре-эмитит `restore` с записью
+    HistoryEntry.vue       # карточка записи: форматированный рендер (parseTaggedString), дата, удаление и вставка в окно ввода (кнопка «стрелочка вверх», inline SVG) через popover-подтверждения
     editorFormat.ts        # ЧИСТАЯ логика toggle-форматирования (Range API, без Vue/execCommand)
     editorCopy.ts          # serializeEditor/serializeRange (DOM → tagged-строка) + copyToClipboard
     editorPaste.ts         # parseTaggedString (tagged → DOM) + normalizePastedHtml (санитизация HTML)
     editorLink.ts          # ЧИСТАЯ логика ссылок на серверы: константы 97…111, сборка/парсинг тега <link=500&500&{N}>
     history.ts             # ЧИСТАЯ логика истории: localStorage (ключ 'ad-editor:history'), до 50 записей, формат даты
   stores/counter.ts        # ОСТАТОК шаблона, не используется (pinia в deps, но в main.ts не подключён)
-  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (13), TextEditor (31), HistoryPanel (8), App (7)
+  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (13), TextEditor (35), HistoryPanel (11), App (8)
 PLAN.md                    # план работ по этапам (источник требований)
 ```
 
@@ -100,6 +100,7 @@ PLAN.md                    # план работ по этапам (источн
 | 4б — Ссылки на серверы (селект 97…111, `<link=500&500&{N}>…</link>`, round-trip copy/paste) | ✅ готов (editorLink.ts + селект в TextEditor.vue) |
 | 4 — Native copy (обработчик `copy` на contenteditable → tagged-строка) | ✅ готов (TextEditor.vue `@copy` + serializeRange в editorCopy.ts) |
 | 5 — История записей (localStorage, до 50, запись после копирования, удаление с подтверждением) | ✅ готов (history.ts + HistoryPanel.vue + HistoryEntry.vue) |
+| 5+ — Вставка записи истории в окно ввода (кнопка «стрелочка вверх», подтверждение «Вставить текст в окно ввода?») | ✅ готов (HistoryEntry → HistoryPanel → App → TextEditor.insertFromHistory) |
 | 6 — Mobile-first полировка + проверки на устройствах | ✅ код готов, закоммичен (d1feb53); **ожидает проверки на реальных устройствах** |
 | 7 — GitHub Pages deploy (Actions workflow, `base: '/ad-editor/'`) | ✅ код готов (`base` + `deploy.yml`), **ожидает первого деплоя и проверки URL** |
 
@@ -112,6 +113,13 @@ PLAN.md                    # план работ по этапам (источн
   (инверсия serializeEditor), т.е. история рендерится так же, как окно ввода.
 - Удаление записи: кнопка 🗑️ + подтверждение через `ElPopover` «Удалить запись?»
   (образец — popover «Очистить?» в TextEditor.vue).
+- Вставка записи в окно ввода: кнопка «стрелочка вверх» (inline SVG, без
+  зависимости от иконок) в футере карточки → `ElPopover` «Вставить текст в
+  окно ввода?» (Да/Нет) → эмит `restore` с записью наверх → App.vue вызывает
+  exposed-метод `TextEditor.insertFromHistory(tagged)`: содержимое окна
+  **заменяется** на `parseTaggedString(tagged)`, фокус + каретка в конец,
+  `updateActiveFormats()` (он же обновляет empty-state и disabled кнопки).
+  Новая запись истории при вставке НЕ создаётся (записи — только после копирования).
 - Источник истины — localStorage; `records` в App.vue — зеркало, загружается
   один раз при монтировании (`loadHistory()`). Сбой записи молча игнорируется,
   битый JSON при чтении → `[]`. Десктоп: колонка истории с прокруткой
@@ -202,13 +210,18 @@ select` (23845bd), `add history` (9e96589), `add native copy` (f31d2ae),
 Первый прогон Pages workflow (e092ede) упал на `yarn install --frozen-lockfile`
 — после пуша 471f64e CI должен пройти; статус проверить в Actions и на URL.
 
-Незакоммичен **фикс тулбара (mobile)**: `src/components/TextEditor.vue`
-(тулбар перенесён под окно ввода: `border-bottom`→`border-top`, скругление
-верхних углов переехало на `.editor-content`) и тест порядка в
-`src/__tests__/TextEditor.spec.ts`. 168 тестов зелёные; type-check/lint —
-чисто; `yarn build` — ок.
+Фикс тулбара (mobile) закоммичен: `e7362ba move toolbar down` (тулбар перенесён
+под окно ввода: `border-bottom`→`border-top`, скругление верхних углов переехало
+на `.editor-content`) + тест порядка в `src/__tests__/TextEditor.spec.ts`.
 
-История коммитов (сверху вниз): `fix yarn.lock` → `run pipeline` → `add deploy` →
+Незакоммичена фича «вставка записи истории в окно ввода»: `TextEditor.vue`
+(exposed `insertFromHistory`), `HistoryEntry.vue` (кнопка «стрелочка вверх» +
+popover-подтверждение, эмит `restore`), `HistoryPanel.vue` (ре-эмит `restore`),
+`App.vue` (editorRef + `onRestoreRecord`), тесты (+7: TextEditor 3, HistoryPanel 3,
+App 1). 175 тестов зелёные; type-check/lint — чисто; `yarn build` — ок.
+
+История коммитов (сверху вниз): `move toolbar down` → `fix yarn.lock` →
+`run pipeline` → `add deploy` →
 `add mobile optimization` → `add native copy` → `add history` → `add server
 select` → `fix paste bug` → `add paste formatting` → `add copy and clear
 buttons` → `add color picker` → `fix apply on empty selection` → `rename
@@ -233,12 +246,14 @@ component` → `fix editor style appliance` → `add editor` → `add layout` �
 12. **Тесты popover/teleport (история, «Очистить?»)**: контент popover рендерится через teleport в `document.body` — монтировать с `attachTo: document.body`, кликать триггер через `wrapper.get(...).trigger('click')` + `flushPromises()`, затем искать контент в `document.querySelector('.…-confirm-ok')` и кликать через `dispatchEvent(new MouseEvent('click', { bubbles: true }))`. Тесты истории дополнительно требуют `localStorage.clear()` в beforeEach/afterEach (хранилище — источник истины).
 13. **Native copy (Этап 4)**: обработчик `@copy` на `.editor-content` кладёт в буфер tagged-строку (из выделения, если оно внутри окна и не свёрнуто, иначе из всего окна), эмитит `copied` → запись истории (как у кнопки), но **без ElMessage** (обратную связь даёт ОС). Пустое окно не перехватывается — отдаём дефолту браузера. jsdom не поддерживает `ClipboardEvent` — в тестах синтетический `Event('copy', { bubbles, cancelable })` с подменённым `clipboardData` (спай `setData`), по образцу `dispatchPaste`. jsdom в `cloneContents` для частичного выделения внутри одного текстового узла клонирует текст **без обёрток-предков** (быстрый путь Range-impl) — поэтому тесты `serializeRange`/native copy используют диапазоны, накрывающие элемент целиком (реальные браузеры сохраняют `<b>`/цвет).
 14. **Mobile-раскладка (Этап 6)**: «страница не прокручивается» достигается только связкой `.app { height: 100dvh; overflow: auto }` + внутренние скролл-панели с `overscroll-behavior: contain` — если добавить новую панель/секцию, дать ей явный `min-height: 0`/`max-height`, иначе она «раздует» страницу. `interactive-widget=resizes-content` работает **только на Android Chrome 108+**; на iOS `dvh` не сжимается при открытии клавиатуры — это не баг кода, а ограничение платформы (учтено в чек-лисе). `::selection` не поддерживается iOS Safari — системная подсветка выделения.
+15. **`nextTick` не экспортируется из `@vue/test-utils` 2.6.0** — импортировать из `vue`. Иконки: `@element-plus/icons-vue` НЕ в зависимостях — для кнопок-иконок использовать inline SVG (без новых зависимостей и пересборки lockfile).
 
 ## Что, вероятно, дальше
 
 **Все 7 этапов плана реализованы, закоммичены и запушены** (включая фикс
-yarn.lock 471f64e). Незакоммичен фикс тулбара (mobile) — закоммитить по
-согласованию с пользователем. Осталось (вне кода):
+yarn.lock 471f64e и фикс тулбара e7362ba). Незакоммичена фича «вставка записи
+истории в окно ввода» (кнопка «стрелочка вверх» + подтверждение) — закоммитить
+по согласованию с пользователем. Осталось (вне кода):
 
 1. Проверить прогон Pages workflow после 471f64e (Actions) и URL
    `https://stayacid.github.io/ad-editor/` (пункт 3 этапа 7).

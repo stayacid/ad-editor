@@ -164,4 +164,41 @@ describe('App', () => {
     expect(wrapper.text()).toContain('Пока пусто')
     expect(loadHistory()).toEqual([])
   })
+
+  it('вставка записи из истории заменяет содержимое окна ввода и не создаёт новую запись', async () => {
+    localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'r1',
+          text: '<b>важно</b> и <#f00>красное</color>',
+          createdAt: new Date(2026, 11, 13, 10, 0).getTime(),
+        },
+      ]),
+    )
+    const wrapper = mountApp()
+
+    // В окне ввода уже есть другой текст — вставка должна его заменить.
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    editor.innerHTML = '<i>черновик</i>'
+
+    await wrapper.get('.history-entry-restore').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Вставить текст в окно ввода?')
+
+    const okBtn = document.querySelector<HTMLButtonElement>('.history-entry-restore-confirm-ok')
+    expect(okBtn).not.toBeNull()
+    okBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+
+    // Содержимое окна заменено на текст записи (форматирование разобрано).
+    expect(editor.querySelector('i')).toBeNull()
+    expect(editor.querySelector('b')?.textContent).toBe('важно')
+    expect(editor.querySelector('span')?.textContent).toBe('красное')
+
+    // Вставка НЕ создаёт новую запись истории: хранилище не изменилось.
+    const stored = loadHistory()
+    expect(stored).toHaveLength(1)
+    expect(stored[0]?.text).toBe('<b>важно</b> и <#f00>красное</color>')
+  })
 })

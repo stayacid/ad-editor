@@ -8,12 +8,16 @@ import type { HistoryRecord } from './history'
  * Компонент презентационный: список записей приходит пропсом (App.vue
  * загружает его из localStorage через history.ts), удаление подтверждается
  * в поповере каждой записи (HistoryEntry.vue) и эмитится наверх как `remove`
- * с id записи. Пустое состояние — «Пока пусто — записи появятся после
- * копирования текста».
+ * с id записи; вставка записи в окно ввода (кнопка «стрелочка вверх»)
+ * эмитится наверх как `restore` с записью. Пустое состояние — «Пока пусто —
+ * записи появятся после копирования текста».
  */
 
 defineProps<{ records: HistoryRecord[] }>()
-defineEmits<{ remove: [id: string] }>()
+defineEmits<{
+  remove: [id: string]
+  restore: [record: HistoryRecord]
+}>()
 </script>
 
 <template>
@@ -26,6 +30,7 @@ defineEmits<{ remove: [id: string] }>()
       :key="record.id"
       :record="record"
       @remove="$emit('remove', $event)"
+      @restore="$emit('restore', $event)"
     />
   </div>
 </template>

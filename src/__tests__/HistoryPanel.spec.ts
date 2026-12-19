@@ -114,4 +114,45 @@ describe('HistoryPanel', () => {
 
     expect(wrapper.emitted('remove')).toBeUndefined()
   })
+
+  it('кнопка вставки содержит иконку «стрелочка вверх» (inline SVG)', () => {
+    const wrapper = mountPanel([makeRecord()])
+
+    const restoreBtn = wrapper.get('.history-entry-restore')
+    expect(restoreBtn.element.querySelector('svg')).not.toBeNull()
+    expect(restoreBtn.attributes('aria-label')).toBe('Вставить текст в окно ввода')
+  })
+
+  it('вставка: подтверждение «Да» эмитит restore с записью', async () => {
+    const record = makeRecord()
+    const wrapper = mountPanel([record])
+
+    await wrapper.get('.history-entry-restore').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Вставить текст в окно ввода?')
+
+    const okBtn = document.querySelector<HTMLButtonElement>('.history-entry-restore-confirm-ok')
+    expect(okBtn).not.toBeNull()
+    okBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(wrapper.emitted('restore')).toEqual([[record]])
+  })
+
+  it('вставка: «Нет» закрывает поповер и ничего не эмитит', async () => {
+    const wrapper = mountPanel([makeRecord()])
+
+    await wrapper.get('.history-entry-restore').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Вставить текст в окно ввода?')
+
+    const cancelBtn = document.querySelector<HTMLButtonElement>(
+      '.history-entry-restore-confirm-cancel'
+    )
+    expect(cancelBtn).not.toBeNull()
+    cancelBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(wrapper.emitted('restore')).toBeUndefined()
+  })
 })

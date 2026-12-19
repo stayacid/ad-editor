@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 
 import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import ElementPlus, { ElOption, ElSelect } from 'element-plus'
 
 import TextEditor from '../components/TextEditor.vue'
@@ -673,6 +674,54 @@ describe('TextEditor — mobile-полировка (Этап 6)', () => {
     expect(
       content!.compareDocumentPosition(toolbar!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+    wrapper.unmount()
+  })
+})
+
+describe('TextEditor — вставка записи истории (insertFromHistory)', () => {
+  it('заменяет содержимое окна на текст записи с разбором форматирования', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.get('.editor-content')
+    editor.element.innerHTML = '<b>старый</b> текст'
+
+    wrapper.vm.insertFromHistory('<i>новый</i> <#f00>красный</color>')
+    await nextTick()
+
+    // Старое содержимое заменено (не дописано).
+    expect(editor.element.querySelector('b')).toBeNull()
+    expect(editor.element.textContent).toBe('новый красный')
+
+    // Форматирование разобрано parseTaggedString: <i> и цветной span.
+    expect(editor.element.querySelector('i')?.textContent).toBe('новый')
+    const span = editor.element.querySelector('span')
+    expect(span?.textContent).toBe('красный')
+    expect(styleColorToHex(span?.style.color ?? '')).toBe('#ff0000')
+    wrapper.unmount()
+  })
+
+  it('после вставки кнопка «Копировать» активна', async () => {
+    const wrapper = mountEditor()
+    expect(wrapper.get('.copy-btn').attributes('disabled')).toBeDefined()
+
+    wrapper.vm.insertFromHistory('<b>текст</b>')
+    await nextTick()
+
+    expect(wrapper.get('.copy-btn').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('round-trip: вставленная запись копируется тем же tagged-текстом', async () => {
+    const writeText = mockClipboard(async () => {})
+    const wrapper = mountEditor()
+    const tagged = '<b>важно</b> и <#f00>красное</color>'
+
+    wrapper.vm.insertFromHistory(tagged)
+    await nextTick()
+
+    await wrapper.get('.copy-btn').trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith(tagged)
     wrapper.unmount()
   })
 })

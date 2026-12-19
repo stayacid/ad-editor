@@ -57,6 +57,10 @@ import { buildServerLink, escapeServerLink, serverOptions } from './editorLink'
  * Раскладка тулбара (mobile): тулбар форматирования находится ПОД окном ввода —
  * нативное меню выделения телефона всплывает над выделенным текстом и
  * перекрывает кнопки форматирования, если тулбар сверху панели.
+ *
+ * Вставка из истории: App.vue вызывает exposed-метод insertFromHistory —
+ * содержимое окна заменяется на текст записи истории (подтверждение
+ * показывает HistoryEntry, кнопка «стрелочка вверх»).
  */
 
 const emit = defineEmits<{
@@ -410,6 +414,40 @@ function onClearConfirm(): void {
   }
   clearConfirmVisible.value = false
 }
+
+/* ---------- вставка записи истории в окно ввода ---------- */
+
+/**
+ * Заменяет содержимое окна ввода на текст записи истории (tagged-строка).
+ * Вызывается из App.vue после подтверждения в HistoryEntry (кнопка
+ * «стрелочка вверх»). parseTaggedString — та же функция, что рендерит
+ * карточку истории, — форматирование (<b>/<i>/<s>/<u>, цвет, переносы,
+ * <server-link>) воспроизводится в окне ввода. Фокус и каретка ставятся
+ * в конец окна; состояние пустоты (кнопка «Копировать») пересчитывается
+ * через updateActiveFormats.
+ */
+function insertFromHistory(tagged: string): void {
+  const editor = editorRef.value
+  if (!editor) return
+
+  editor.replaceChildren(parseTaggedString(tagged))
+
+  // Фокус на редактор, каретка в конец окна.
+  editor.focus({ preventScroll: true })
+  const sel = window.getSelection()
+  if (sel) {
+    const range = document.createRange()
+    range.selectNodeContents(editor)
+    range.collapse(false)
+    sel.removeAllRanges()
+    sel.addRange(range)
+  }
+
+  updateActiveFormats()
+}
+
+// Экспортируем метод для App.vue (template ref): вставка записи истории.
+defineExpose({ insertFromHistory })
 
 onMounted(() => {
   document.addEventListener('selectionchange', onSelectionChange)

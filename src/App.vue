@@ -3,6 +3,8 @@
 // Этап 2 — WYSIWYG-редактор (TextEditor.vue).
 // Этап 5 — история записей: записи хранятся в localStorage (history.ts) и
 // создаются после успешного копирования текста (TextEditor эмитит `copied`).
+// Вставка записи из истории в окно ввода: кнопка «стрелочка вверх» в
+// HistoryEntry (с подтверждением) → App.vue вызывает TextEditor.insertFromHistory.
 
 import { ref } from 'vue'
 
@@ -18,6 +20,9 @@ import {
 // Источник истины — localStorage; ref — зеркало для рендеринга.
 const records = ref<HistoryRecord[]>(loadHistory())
 
+// Template ref на редактор: вставка записи истории (exposed insertFromHistory).
+const editorRef = ref<InstanceType<typeof TextEditor> | null>(null)
+
 /** TextEditor успешно скопировал текст — добавляем запись в историю. */
 function onCopied(tagged: string): void {
   records.value = addHistoryRecord(tagged)
@@ -26,6 +31,16 @@ function onCopied(tagged: string): void {
 /** Пользователь подтвердил удаление записи в поповере. */
 function onRemoveRecord(id: string): void {
   records.value = removeHistoryRecord(id)
+}
+
+/**
+ * Пользователь подтвердил вставку записи в окно ввода (кнопка «стрелочка
+ * вверх» в HistoryEntry). Содержимое окна заменяется на текст записи;
+ * новая запись истории НЕ создаётся — записи появляются только после
+ * копирования.
+ */
+function onRestoreRecord(record: HistoryRecord): void {
+  editorRef.value?.insertFromHistory(record.text)
 }
 </script>
 
@@ -42,13 +57,17 @@ function onRemoveRecord(id: string): void {
     <main class="app-main">
       <!-- Этап 2: contenteditable-окно ввода и тулбар -->
       <section class="editor-panel" aria-label="Окно ввода текста">
-        <TextEditor @copied="onCopied" />
+        <TextEditor ref="editorRef" @copied="onCopied" />
       </section>
 
       <!-- Этап 5: список истории записей (localStorage) -->
       <aside class="history-panel" aria-label="История записей">
         <h2 class="history-title">История</h2>
-        <HistoryPanel :records="records" @remove="onRemoveRecord" />
+        <HistoryPanel
+          :records="records"
+          @remove="onRemoveRecord"
+          @restore="onRestoreRecord"
+        />
       </aside>
     </main>
   </div>
