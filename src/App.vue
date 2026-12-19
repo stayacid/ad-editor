@@ -5,8 +5,12 @@
 // создаются после успешного копирования текста (TextEditor эмитит `copied`).
 // Вставка записи из истории в окно ввода: кнопка «стрелочка вверх» в
 // HistoryEntry (с подтверждением) → App.vue вызывает TextEditor.insertFromHistory.
-// Экспорт/импорт истории в .json: кнопки в шапке (serializeHistory/
-// parseHistoryExport/importHistoryRecords из history.ts).
+// Экспорт/импорт истории в .json: serializeHistory/parseHistoryExport/
+// importHistoryRecords из history.ts.
+// Разделы переключаются вкладками в шапке (без роутера, v-show): «Окно ввода»
+// (главная — редактор на всю высоту) и «История» (список; кнопки импорта/
+// экспорта .json видны только на этой вкладке). При вставке записи из истории
+// — авто-переключение на окно ввода.
 
 import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
@@ -26,6 +30,9 @@ import {
 // Источник истины — localStorage; ref — зеркало для рендеринга.
 const records = ref<HistoryRecord[]>(loadHistory())
 
+// Активная вкладка (переключение по v-show, без роутера): 'editor' — главная.
+const activeTab = ref<'editor' | 'history'>('editor')
+
 // Template ref на редактор: вставка записи истории (exposed insertFromHistory).
 const editorRef = ref<InstanceType<typeof TextEditor> | null>(null)
 
@@ -43,10 +50,11 @@ function onRemoveRecord(id: string): void {
  * Пользователь подтвердил вставку записи в окно ввода (кнопка «стрелочка
  * вверх» в HistoryEntry). Содержимое окна заменяется на текст записи;
  * новая запись истории НЕ создаётся — записи появляются только после
- * копирования.
+ * копирования. После вставки — авто-переключение на вкладку «Окно ввода».
  */
 function onRestoreRecord(record: HistoryRecord): void {
   editorRef.value?.insertFromHistory(record.text)
+  activeTab.value = 'editor'
 }
 
 // ---- Экспорт/импорт истории в .json (кнопки в шапке) ----
@@ -111,14 +119,37 @@ async function onImportFileChange(event: Event): Promise<void> {
 <template>
   <div class="app">
     <header class="app-header">
-      <div class="app-logo" aria-hidden="true">Z</div>
-      <div class="app-header-text">
-        <h1 class="app-title">Z Route Redemption</h1>
-        <p class="app-subtitle">Редактор текста</p>
+      <!-- Вкладки разделов: переключение по v-show (без роутера). -->
+      <div class="app-header-tabs" role="tablist" aria-label="Разделы">
+        <button
+          id="tab-editor"
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'editor' }"
+          role="tab"
+          :aria-selected="activeTab === 'editor'"
+          aria-controls="panel-editor"
+          @click="activeTab = 'editor'"
+        >
+          Окно ввода
+        </button>
+        <button
+          id="tab-history"
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'history' }"
+          role="tab"
+          :aria-selected="activeTab === 'history'"
+          aria-controls="panel-history"
+          @click="activeTab = 'history'"
+        >
+          История
+        </button>
       </div>
 
-      <!-- Экспорт/импорт истории в .json: на мобильных — только иконки. -->
-      <div class="app-header-actions">
+      <!-- Экспорт/импорт истории в .json: видны только на вкладке «История».
+           На мобильных — только иконки. -->
+      <div v-show="activeTab === 'history'" class="app-header-actions">
         <input
           ref="importInputRef"
           type="file"
@@ -170,14 +201,27 @@ async function onImportFileChange(event: Event): Promise<void> {
     </header>
 
     <main class="app-main">
-      <!-- Этап 2: contenteditable-окно ввода и тулбар -->
-      <section class="editor-panel" aria-label="Окно ввода текста">
+      <!-- Этап 2: contenteditable-окно ввода и тулбар — главная вкладка,
+           на всю высоту под шапкой. -->
+      <section
+        id="panel-editor"
+        v-show="activeTab === 'editor'"
+        class="editor-panel"
+        role="tabpanel"
+        aria-labelledby="tab-editor"
+      >
         <TextEditor ref="editorRef" @copied="onCopied" />
       </section>
 
-      <!-- Этап 5: список истории записей (localStorage) -->
-      <aside class="history-panel" aria-label="История записей">
-        <h2 class="history-title">История</h2>
+      <!-- Этап 5: список истории записей (localStorage) — отдельная вкладка;
+           заголовок не дублирует кнопку вкладки. -->
+      <aside
+        id="panel-history"
+        v-show="activeTab === 'history'"
+        class="history-panel"
+        role="tabpanel"
+        aria-labelledby="tab-history"
+      >
         <HistoryPanel :records="records" @remove="onRemoveRecord" @restore="onRestoreRecord" />
       </aside>
     </main>
@@ -261,36 +305,46 @@ body {
   padding-top: 0.5rem;
 }
 
-.app-logo {
-  width: 2.5rem;
-  height: 2.5rem;
-  flex-shrink: 0;
+/* ---- Вкладки разделов (сегментированный контрол) ---- */
+
+.app-header-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
   border-radius: 0.75rem;
+  flex-shrink: 0;
+}
+
+.tab-btn {
+  /* 44px тач-таргет (iOS HIG / WCAG 2.5.5). */
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tab-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tab-btn.active {
   background: var(--accent);
   color: #fff;
-  font-size: 1.35rem;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
-}
-
-.app-title {
-  margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.25;
-}
-
-.app-subtitle {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-}
-
-/* На узких экранах блок заголовка сжимается (переносится), а не выдавливает
- * кнопки экспорта/импорта из шапки. */
-.app-header-text {
-  min-width: 0;
 }
 
 /* ---- Экспорт/импорт истории в .json (кнопки в шапке) ---- */
@@ -410,26 +464,17 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  min-height: 8rem;
   /*
-   * Этап 6: на мобиле история ограничена по высоте и прокручивается внутри,
-   * чтобы страница не росла при вводе текста; overscroll-behavior не даёт
-   * прокрутке «перетекать» на страницу.
+   * Вкладка «История» занимает всё доступное место под шапкой и прокручивается
+   * внутри; overscroll-behavior не даёт прокрутке «перетекать» на страницу.
    */
-  flex: 0 0 auto;
-  max-height: 45dvh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.history-title {
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  color: var(--text);
-}
-
-/* ---- Desktop: слева ввод, справа прокручиваемая история ---- */
+/* ---- Desktop ---- */
 
 @media (min-width: 768px) {
   .app {
@@ -447,24 +492,6 @@ body {
 
   .header-btn-label {
     display: inline;
-  }
-
-  .app-main {
-    flex-direction: row;
-    align-items: flex-start;
-  }
-
-  .editor-panel {
-    flex: 1;
-    min-height: calc(100dvh - 7.5rem);
-    max-height: calc(100dvh - 7.5rem);
-    overflow-y: auto;
-  }
-
-  .history-panel {
-    flex: 0 0 640px;
-    max-height: calc(100dvh - 7.5rem);
-    overflow-y: auto;
   }
 }
 

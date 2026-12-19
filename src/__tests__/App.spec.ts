@@ -106,14 +106,20 @@ afterEach(() => {
 })
 
 describe('App', () => {
-  it('mounts and renders the header', () => {
+  it('рендерит шапку с вкладками «Окно ввода» и «История»', () => {
     const wrapper = mountApp()
-    expect(wrapper.text()).toContain('Z Route Redemption')
+    expect(wrapper.findAll('.tab-btn').map((btn) => btn.text())).toEqual(['Окно ввода', 'История'])
+    // Блок заголовка (app-header-text) удалён — вместо него вкладки.
+    expect(wrapper.find('.app-header-text').exists()).toBe(false)
   })
 
-  it('renders the editor section', () => {
+  it('по умолчанию открыта вкладка «Окно ввода», история скрыта', () => {
     const wrapper = mountApp()
-    expect(wrapper.text()).toContain('Редактор текста')
+    // v-show: активная панель без inline-стиля, скрытая — display: none.
+    expect(wrapper.get('.editor-panel').attributes('style') ?? '').not.toContain('display: none')
+    expect(wrapper.get('.history-panel').attributes('style')).toContain('display: none')
+    // Тулбар редактора — часть активной вкладки.
+    expect(wrapper.get('.editor-panel').find('.editor-toolbar').exists()).toBe(true)
   })
 
   it('renders the history column with the empty state', () => {
@@ -416,5 +422,74 @@ describe('App — экспорт/импорт истории', () => {
     expect(document.body.textContent).toContain('Файл не является корректным JSON')
     expect(wrapper.findAll('.history-entry')).toHaveLength(1)
     expect(loadHistory()).toHaveLength(1)
+  })
+})
+
+describe('App — вкладки', () => {
+  function seedRecord(): void {
+    localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'r1',
+          text: 'запись из истории',
+          createdAt: new Date(2026, 11, 14, 10, 0).getTime(),
+        },
+      ]),
+    )
+  }
+
+  // Скрытая v-show панель получает inline-стиль display: none.
+  const hidden = (el: { attributes(name: string): string | undefined }): boolean =>
+    (el.attributes('style') ?? '').includes('display: none')
+
+  it('кнопки импорта/экспорта видны только на вкладке «История»', async () => {
+    const wrapper = mountApp()
+
+    // На главной вкладке действия шапки скрыты.
+    expect(hidden(wrapper.get('.app-header-actions'))).toBe(true)
+
+    await wrapper.get('#tab-history').trigger('click')
+    expect(hidden(wrapper.get('.app-header-actions'))).toBe(false)
+    expect(wrapper.find('.header-btn-import').exists()).toBe(true)
+    expect(wrapper.find('.header-btn-export').exists()).toBe(true)
+  })
+
+  it('переключение вкладок меняет видимость панелей и aria-selected', async () => {
+    const wrapper = mountApp()
+
+    await wrapper.get('#tab-history').trigger('click')
+    expect(hidden(wrapper.get('.history-panel'))).toBe(false)
+    expect(hidden(wrapper.get('.editor-panel'))).toBe(true)
+    expect(wrapper.get('#tab-history').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('#tab-editor').attributes('aria-selected')).toBe('false')
+
+    await wrapper.get('#tab-editor').trigger('click')
+    expect(hidden(wrapper.get('.editor-panel'))).toBe(false)
+    expect(hidden(wrapper.get('.history-panel'))).toBe(true)
+    expect(wrapper.get('#tab-editor').attributes('aria-selected')).toBe('true')
+  })
+
+  it('вставка записи из истории автоматически переключает на «Окно ввода»', async () => {
+    seedRecord()
+
+    const wrapper = mountApp()
+    await wrapper.get('#tab-history').trigger('click')
+
+    // Подтверждаем вставку записи в окне ввода (поповер телепортирован в body).
+    await wrapper.get('.history-entry-restore').trigger('click')
+    await flushPromises()
+    const okBtn = document.querySelector<HTMLButtonElement>('.history-entry-restore-confirm-ok')
+    expect(okBtn).not.toBeNull()
+    okBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+
+    // Текст записи попал в окно ввода.
+    const editor = wrapper.get('.editor-content').element as HTMLElement
+    expect(editor.textContent).toBe('запись из истории')
+    // Авто-переключение: окно ввода видно, история скрыта.
+    expect(hidden(wrapper.get('.editor-panel'))).toBe(false)
+    expect(hidden(wrapper.get('.history-panel'))).toBe(true)
+    expect(wrapper.get('#tab-editor').attributes('aria-selected')).toBe('true')
   })
 })

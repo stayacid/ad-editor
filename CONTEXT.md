@@ -27,14 +27,14 @@ yarn lint         # oxlint --fix + eslint --fix --cache
 yarn format       # prettier --write src/
 ```
 
-Проверено: `yarn test:unit --run` → **199 тестов, 8 файлов, все зелёные** (2026-12-19).
+Проверено: `yarn test:unit --run` → **202 теста, 8 файлов, все зелёные** (2026-12-19).
 
 ## Карта файлов
 
 ```
 src/
   main.ts                  # createApp + ElementPlus (полная установка + dark css-vars)
-  App.vue                  # layout mobile-first: header (+ кнопки «Импорт»/«Экспорт» истории), editor-panel, history-panel; состояние истории (records) + wiring; editorRef → insertFromHistory при restore; экспорт/импорт .json истории
+  App.vue                  # layout mobile-first: header с вкладками «Окно ввода»/«История» (+ кнопки «Импорт»/«Экспорт» видны только на вкладке истории), editor-panel и history-panel переключаются v-show; состояние истории (records) + wiring; editorRef → insertFromHistory при restore (+ авто-переключение на вкладку ввода); экспорт/импорт .json истории
   components/
     TextEditor.vue         # UI редактора: contenteditable, тулбар (форматы, цвет, селект серверов) под окном ввода, кнопки «Копировать»/«Очистить»; эмитит `copied`; defineExpose({ insertFromHistory }) — замена содержимого окна текстом записи истории
     HistoryPanel.vue       # список истории: пустое состояние + v-for по записям (Этап 5); ре-эмитит `restore` с записью
@@ -45,7 +45,7 @@ src/
     editorLink.ts          # ЧИСТАЯ логика ссылок на серверы: константы 97…111, сборка/парсинг тега <link=500&500&{N}>
     history.ts             # ЧИСТАЯ логика истории: localStorage (ключ 'ad-editor:history'), до 50 записей, формат даты; serializeHistory/parseHistoryExport/importHistoryRecords — экспорт/импорт .json
   stores/counter.ts        # ОСТАТОК шаблона, не используется (pinia в deps, но в main.ts не подключён)
-  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (24), TextEditor (41), HistoryPanel (11), App (15)
+  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (24), TextEditor (41), HistoryPanel (11), App (18)
 PLAN.md                    # план работ по этапам (источник требований)
 ```
 
@@ -94,7 +94,7 @@ PLAN.md                    # план работ по этапам (источн
 
 | Этап | Статус |
 |---|---|
-| 1 — Каркас и layout (mobile-first, ≥768px две колонки) | ✅ готов (App.vue, тёмная тема, safe-area) |
+| 1 — Каркас и layout (mobile-first; две колонки ≥768px заменены вкладками) | ✅ готов (App.vue, тёмная тема, safe-area) |
 | 2 — Окно ввода + тулбар (Range API, не execCommand) | ✅ готов (TextEditor.vue + editorFormat.ts) |
 | 3 — Кнопка «Копировать» (tagged-строка, clipboard + fallback, ElMessage) | ✅ готов (editorCopy.ts) |
 | 4б — Ссылки на серверы (селект 97…111, `<link=500&500&{N}>…</link>`, round-trip copy/paste) | ✅ готов (editorLink.ts + селект в TextEditor.vue) |
@@ -122,8 +122,7 @@ PLAN.md                    # план работ по этапам (источн
   Новая запись истории при вставке НЕ создаётся (записи — только после копирования).
 - Источник истины — localStorage; `records` в App.vue — зеркало, загружается
   один раз при монтировании (`loadHistory()`). Сбой записи молча игнорируется,
-  битый JSON при чтении → `[]`. Десктоп: колонка истории с прокруткой
-  (`.history-panel`, фикс. 640px, `max-height` + `overflow-y: auto`).
+  битый JSON при чтении → `[]`.
 
 ### Экспорт/импорт истории в .json (дополнение после этапов)
 - Кнопки в шапке (`App.vue`): «Импорт» (скрытый `<input type="file" accept=".json">`) и
@@ -137,6 +136,33 @@ PLAN.md                    # план работ по этапам (источн
 - Обратная связь через ElMessage: «История выгружена в файл» / «Импортировано записей: N» /
   «Все записи уже есть в истории» / текст ошибки импорта.
 
+### Вкладки «Окно ввода»/«История» (дополнение после этапов)
+
+Мотив: на небольшом телефоне две панели в одной странице теснили окно ввода.
+Роутинг НЕ используется — переключение `v-show` (`activeTab = ref<'editor' | 'history'>('editor')`).
+
+- Шапка: вместо блока `app-header-text` (логотип + заголовок + подзаголовок —
+  удалены) — сегментированные кнопки-вкладки `.tab-btn` («Окно ввода»/«История»)
+  с `role="tablist"`/`role="tab"`/`aria-selected`/`aria-controls`; панели —
+  `role="tabpanel"` + `aria-labelledby` (id: `tab-editor`/`tab-history`/`panel-editor`/`panel-history`).
+  Заголовки панелей (h2) тоже удалены — вкладки их заменяют.
+- Кнопки «Импорт»/«Экспорт» (`.app-header-actions`) видны только на вкладке
+  «История» (`v-show="activeTab === 'history'"`) — на главной шапка не шумит.
+- **v-show, не v-if**: обе панели всегда смонтированы — содержимое окна ввода
+  не теряется при переключении, тесты находят `.history-entry` в DOM.
+  Скрытая панель получает inline `display: none` (в тестах видимость
+  проверяется через `attributes('style')`, не `isVisible()`).
+- `.editor-panel` — `flex: 1 1 auto; min-height: 0`, редактор на всю высоту
+  вкладки; `.history-panel` — `flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  overscroll-behavior: contain` (полная высота вкладки, свой скролл).
+- **Restore авто-переключает** на «Окно ввода»: `onRestoreRecord` вызывает
+  `insertFromHistory` и ставит `activeTab = 'editor'`.
+- Десктопный двухколоночный `@media (min-width: 768px)` блок удалён — вкладки
+  вместо двух колонок на любой ширине; из медиа-блока остались только отступы
+  и подписи у кнопок шапки.
+- Тесты: `App.spec.ts` — describe «App — вкладки» (видимость действий,
+  переключение + aria-selected, restore с авто-переключением). Итого App — 18 тестов.
+
 ### Mobile-first полировка (Этап 6) — устройства не проверены
 
 Проверки на реальных iOS/Android и macOS/Windows-браузерах в этой среде выполнить
@@ -146,9 +172,10 @@ PLAN.md                    # план работ по этапам (источн
   `height: 100dvh` (+ `min-height: 100vh/dvh` как fallback), `overflow: auto`
   (предохранитель для коротких экранов); `.app-main` — `overflow: auto`;
   `.editor-panel` — `flex: 1 1 auto; min-height: 0` (сжимается с клавиатурой,
-  прокручивает `.editor-content`); `.history-panel` — `flex: 0 0 auto;
-  max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain`.
-  Десктопный блок `@media (min-width: 768px)` перекрывает эти значения как раньше.
+  прокручивает `.editor-content`); `.history-panel` — `flex: 1 1 auto;
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain`.
+  С вкладки-раскладкой (см. «Вкладки») обе панели на всю высоту, двухколоночный
+  десктопный оверрайд в `@media (min-width: 768px)` удалён.
 - **viewport** (index.html): добавлен `interactive-widget=resizes-content` —
   Android (Chrome 108+) сжимает layout-viewport при открытии клавиатуры, т.е.
   `100dvh`-раскладка адаптируется. iOS и десктоп параметр игнорируют.
@@ -173,8 +200,9 @@ PLAN.md                    # план работ по этапам (источн
 **Чек-лист ручной проверки на устройствах** (пункты 2–3 плана этапа 6):
 
 - iOS Safari (iPhone): тап по окну ввода → клавиатура не прокручивает страницу
-  (на iOS `dvh` НЕ сжимается с клавиатурой — проверить, что панель истории не
-  перекрывает вводимый текст; при необходимости прокрутить `.app-main` вручную);
+  (на iOS `dvh` НЕ сжимается с клавиатурой — с вкладками панель истории скрыта,
+  когда открыта вкладка ввода, и не может перекрывать текст; проверить, что
+  переключение вкладок при открытой клавиатуре работает без сюрпризов);
   выделение текста (долгое нажатие → «Выделить всё») — системная подсветка
   выделения на iOS не перекрывается `::selection` (known issue), проверить
   читаемость; автозамена/автозаглавные не мешают вводу; кнопки тулбара и
@@ -184,8 +212,9 @@ PLAN.md                    # план работ по этапам (источн
   подсветка выделения — наш `::selection` (полупрозрачный синий).
 - DevTools viewport (любой браузер): iPhone SE / iPad / Android пресеты —
   раскладка не ломается, нет горизонтального скролла, тулбар переносится.
-- Десктоп: Chrome/Safari/Firefox/Edge на macOS/Windows — две колонки ≥768px,
-  прокрутка панелей, Ctrl/Cmd+C, focus-visible-обводки с клавиатуры.
+- Десктоп: Chrome/Safari/Firefox/Edge на macOS/Windows — вкладки «Окно ввода»/
+  «История» переключаются, прокрутка панелей, Ctrl/Cmd+C, focus-visible-обводки
+  с клавиатуры.
 
 ### GitHub Pages deploy (Этап 7)
 
@@ -236,6 +265,7 @@ PLAN.md                    # план работ по этапам (источн
 15. **`nextTick` не экспортируется из `@vue/test-utils` 2.6.0** — импортировать из `vue`. Иконки: `@element-plus/icons-vue` НЕ в зависимостях — для кнопок-иконок использовать inline SVG (без новых зависимостей и пересборки lockfile).
 16. **Перенос строки — только `<br>` (Enter перехватывается).** Модель редактора: перенос строки = `<br>` в DOM = `\n` в tagged-формате (см. «Tagged-формат»). Браузерный contenteditable по умолчанию на Enter оборачивает 2-ю и последующие строки в `<div>`/`<p>`, а 1-я остаётся голым текстом — `serializeNode` для текста не добавляет `\n`, поэтому 1-я строка склеивалась со 2-й. Фикс: `onEditorBeforeInput` перехватывает `beforeinput` с `inputType 'insertParagraph'` (гейт `isComposing` — не мешать IME) и сам вставляет `<br>` (`insertLineBreak`, Range API, как `insertFragmentAtCaret`: `escapeServerLink` + `unwrapFullyCoveredWrappers` + замена выделения). `<br>` вставляется ВНУТРЬ текущей обёртки (цвет/жирный), поэтому последующий ввод наследует форматирование строки. jsdom не эмулирует дефолтный Enter — в тестах синтетический `Event('beforeinput')` с подменённым `inputType` (по образцу `dispatchPaste`).
 17. **Тесты экспорта/импорта истории (App.spec.ts)**: в jsdom `URL.createObjectURL`/`revokeObjectURL` НЕ реализованы — подменять через `Object.defineProperty(URL, ...)` с восстановлением после теста; клик по временному `<a download>` мокается через `vi.spyOn(HTMLAnchorElement.prototype, 'click')` (иначе jsdom пытается навигировать); сам anchor берётся из `document.querySelector('a[download]')` (handler добавляет его в body до клика). Импорт: `new File([...], 'history.json')` + подмена `input.files` через `Object.defineProperty` + `trigger('change')` + `flushPromises` (handler async). Oxlint требует явные типы в `vi.fn<(obj: Blob) => string>(...)` и запрещает алиасинг `this` (`no-this-alias`).
+18. **VTU 2.5: `wrapper.get(sel)` возвращает `Omit<DOMWrapper, 'exists'>`** — у него НЕТ метода `.exists()` (type-check падает с TS2339). Для проверки существования использовать `wrapper.find(sel).exists()` (у `find` — есть). Видимость v-show-панелей проверять через `attributes('style')` на `display: none`, а не `isVisible()` (каскад jsdom ненадёжен); типизировать хелпер-проверку структурно (`{ attributes(name: string): string | undefined }`), а не через `VueWrapper` — `get()` не присваивается `VueWrapper`.
 
 ## Что, вероятно, дальше
 
