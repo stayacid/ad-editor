@@ -27,14 +27,14 @@ yarn lint         # oxlint --fix + eslint --fix --cache
 yarn format       # prettier --write src/
 ```
 
-Проверено: `yarn test:unit --run` → **175 тестов, 8 файлов, все зелёные** (2026-12-19).
+Проверено: `yarn test:unit --run` → **199 тестов, 8 файлов, все зелёные** (2026-12-19).
 
 ## Карта файлов
 
 ```
 src/
   main.ts                  # createApp + ElementPlus (полная установка + dark css-vars)
-  App.vue                  # layout mobile-first: header, editor-panel, history-panel; состояние истории (records) + wiring; editorRef → insertFromHistory при restore
+  App.vue                  # layout mobile-first: header (+ кнопки «Импорт»/«Экспорт» истории), editor-panel, history-panel; состояние истории (records) + wiring; editorRef → insertFromHistory при restore; экспорт/импорт .json истории
   components/
     TextEditor.vue         # UI редактора: contenteditable, тулбар (форматы, цвет, селект серверов) под окном ввода, кнопки «Копировать»/«Очистить»; эмитит `copied`; defineExpose({ insertFromHistory }) — замена содержимого окна текстом записи истории
     HistoryPanel.vue       # список истории: пустое состояние + v-for по записям (Этап 5); ре-эмитит `restore` с записью
@@ -43,9 +43,9 @@ src/
     editorCopy.ts          # serializeEditor/serializeRange (DOM → tagged-строка) + copyToClipboard
     editorPaste.ts         # parseTaggedString (tagged → DOM) + normalizePastedHtml (санитизация HTML)
     editorLink.ts          # ЧИСТАЯ логика ссылок на серверы: константы 97…111, сборка/парсинг тега <link=500&500&{N}>
-    history.ts             # ЧИСТАЯ логика истории: localStorage (ключ 'ad-editor:history'), до 50 записей, формат даты
+    history.ts             # ЧИСТАЯ логика истории: localStorage (ключ 'ad-editor:history'), до 50 записей, формат даты; serializeHistory/parseHistoryExport/importHistoryRecords — экспорт/импорт .json
   stores/counter.ts        # ОСТАТОК шаблона, не используется (pinia в deps, но в main.ts не подключён)
-  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (13), TextEditor (35), HistoryPanel (11), App (8)
+  __tests__/               # editorFormat (26), editorPaste (36), editorCopy (32), editorLink (14), history (24), TextEditor (41), HistoryPanel (11), App (15)
 PLAN.md                    # план работ по этапам (источник требований)
 ```
 
@@ -124,6 +124,18 @@ PLAN.md                    # план работ по этапам (источн
   один раз при монтировании (`loadHistory()`). Сбой записи молча игнорируется,
   битый JSON при чтении → `[]`. Десктоп: колонка истории с прокруткой
   (`.history-panel`, фикс. 640px, `max-height` + `overflow-y: auto`).
+
+### Экспорт/импорт истории в .json (дополнение после этапов)
+- Кнопки в шапке (`App.vue`): «Импорт» (скрытый `<input type="file" accept=".json">`) и
+  «Экспорт» (disabled при пустой истории). Иконки — inline SVG, на мобиле только иконки,
+  от 768px подписи.
+- **Экспорт**: `serializeHistory` → JSON-конверт `{ format: 'ad-editor-history', version: 1, records }`;
+  скачивание через Blob + временный `<a download="ad-editor-history-ГГГГ-ММ-ДД.json">` (DOM-проводка в App.vue).
+- **Импорт**: `parseHistoryExport` (принимает конверт и голый массив; бросает понятные ошибки:
+  битый JSON / нет списка / нет валидных записей) → `importHistoryRecords` — **merge, не replace**:
+  дедуп по `id` (существующая запись выигрывает), сортировка свежими первыми, обрезка до 50.
+- Обратная связь через ElMessage: «История выгружена в файл» / «Импортировано записей: N» /
+  «Все записи уже есть в истории» / текст ошибки импорта.
 
 ### Mobile-first полировка (Этап 6) — устройства не проверены
 
@@ -223,6 +235,7 @@ PLAN.md                    # план работ по этапам (источн
 14. **Mobile-раскладка (Этап 6)**: «страница не прокручивается» достигается только связкой `.app { height: 100dvh; overflow: auto }` + внутренние скролл-панели с `overscroll-behavior: contain` — если добавить новую панель/секцию, дать ей явный `min-height: 0`/`max-height`, иначе она «раздует» страницу. `interactive-widget=resizes-content` работает **только на Android Chrome 108+**; на iOS `dvh` не сжимается при открытии клавиатуры — это не баг кода, а ограничение платформы (учтено в чек-лисе). `::selection` не поддерживается iOS Safari — системная подсветка выделения.
 15. **`nextTick` не экспортируется из `@vue/test-utils` 2.6.0** — импортировать из `vue`. Иконки: `@element-plus/icons-vue` НЕ в зависимостях — для кнопок-иконок использовать inline SVG (без новых зависимостей и пересборки lockfile).
 16. **Перенос строки — только `<br>` (Enter перехватывается).** Модель редактора: перенос строки = `<br>` в DOM = `\n` в tagged-формате (см. «Tagged-формат»). Браузерный contenteditable по умолчанию на Enter оборачивает 2-ю и последующие строки в `<div>`/`<p>`, а 1-я остаётся голым текстом — `serializeNode` для текста не добавляет `\n`, поэтому 1-я строка склеивалась со 2-й. Фикс: `onEditorBeforeInput` перехватывает `beforeinput` с `inputType 'insertParagraph'` (гейт `isComposing` — не мешать IME) и сам вставляет `<br>` (`insertLineBreak`, Range API, как `insertFragmentAtCaret`: `escapeServerLink` + `unwrapFullyCoveredWrappers` + замена выделения). `<br>` вставляется ВНУТРЬ текущей обёртки (цвет/жирный), поэтому последующий ввод наследует форматирование строки. jsdom не эмулирует дефолтный Enter — в тестах синтетический `Event('beforeinput')` с подменённым `inputType` (по образцу `dispatchPaste`).
+17. **Тесты экспорта/импорта истории (App.spec.ts)**: в jsdom `URL.createObjectURL`/`revokeObjectURL` НЕ реализованы — подменять через `Object.defineProperty(URL, ...)` с восстановлением после теста; клик по временному `<a download>` мокается через `vi.spyOn(HTMLAnchorElement.prototype, 'click')` (иначе jsdom пытается навигировать); сам anchor берётся из `document.querySelector('a[download]')` (handler добавляет его в body до клика). Импорт: `new File([...], 'history.json')` + подмена `input.files` через `Object.defineProperty` + `trigger('change')` + `flushPromises` (handler async). Oxlint требует явные типы в `vi.fn<(obj: Blob) => string>(...)` и запрещает алиасинг `this` (`no-this-alias`).
 
 ## Что, вероятно, дальше
 

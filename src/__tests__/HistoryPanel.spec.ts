@@ -147,7 +147,7 @@ describe('HistoryPanel', () => {
     expect(document.body.textContent).toContain('Вставить текст в окно ввода?')
 
     const cancelBtn = document.querySelector<HTMLButtonElement>(
-      '.history-entry-restore-confirm-cancel'
+      '.history-entry-restore-confirm-cancel',
     )
     expect(cancelBtn).not.toBeNull()
     cancelBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))

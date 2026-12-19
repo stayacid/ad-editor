@@ -5,7 +5,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 
 import App from '../App.vue'
-import { HISTORY_STORAGE_KEY, loadHistory } from '../components/history'
+import {
+  HISTORY_EXPORT_FORMAT,
+  HISTORY_EXPORT_VERSION,
+  HISTORY_STORAGE_KEY,
+  loadHistory,
+} from '../components/history'
 
 // TextEditor использует <el-color-picker> из Element Plus; поповеры
 // (подтверждение удаления) телепортируются в body — поэтому attachTo.
@@ -29,6 +34,59 @@ function mockClipboard(writeText: WriteText): Mock<WriteText> {
   return fn
 }
 
+// Мок скачивания файла (экспорт истории): jsdom не реализует
+// URL.createObjectURL и не даёт кликать <a download> — подменяем оба.
+const cleanups: Array<() => void> = []
+
+function mockDownload(): {
+  createObjectURL: Mock<(obj: Blob) => string>
+  revokeObjectURL: Mock<(url: string) => void>
+  getBlob: () => Blob | undefined
+  getAnchor: () => HTMLAnchorElement | null
+} {
+  let blob: Blob | undefined
+  let anchor: HTMLAnchorElement | null = null
+
+  const createObjectURL = vi.fn<(obj: Blob) => string>((obj: Blob) => {
+    blob = obj
+    return 'blob:mock-history'
+  })
+  const revokeObjectURL = vi.fn<(url: string) => void>()
+
+  const hadCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+  const hadRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
+  cleanups.push(() => {
+    if (hadCreate) Object.defineProperty(URL, 'createObjectURL', hadCreate)
+    else Reflect.deleteProperty(URL, 'createObjectURL')
+    if (hadRevoke) Object.defineProperty(URL, 'revokeObjectURL', hadRevoke)
+    else Reflect.deleteProperty(URL, 'revokeObjectURL')
+  })
+
+  // Клик по ссылке перехватываем; сам <a download> handler добавляет в body
+  // до клика — берём его из DOM (без алиасинга this).
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+    anchor = document.querySelector<HTMLAnchorElement>('a[download]')
+  })
+  cleanups.push(() => clickSpy.mockRestore())
+
+  return {
+    createObjectURL,
+    revokeObjectURL,
+    getBlob: () => blob,
+    getAnchor: () => anchor,
+  }
+}
+
+// Подставляет файл в скрытый input и симулирует выбор (change).
+async function pickFile(wrapper: ReturnType<typeof mountApp>, file: File): Promise<void> {
+  const input = wrapper.get('.app-import-input')
+  Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+  await input.trigger('change')
+  await flushPromises()
+}
+
 beforeEach(() => {
   localStorage.clear()
   document.body.innerHTML = ''
@@ -40,6 +98,9 @@ afterEach(() => {
     clipboardDescriptor = undefined
   } else {
     Reflect.deleteProperty(navigator, 'clipboard')
+  }
+  while (cleanups.length > 0) {
+    cleanups.pop()?.()
   }
   document.body.innerHTML = ''
 })
@@ -200,5 +261,160 @@ describe('App', () => {
     const stored = loadHistory()
     expect(stored).toHaveLength(1)
     expect(stored[0]?.text).toBe('<b>важно</b> и <#f00>красное</color>')
+  })
+})
+
+describe('App — экспорт/импорт истории', () => {
+  it('рендерит кнопки в шапке; экспорт задизейблен при пустой истории', () => {
+    const wrapper = mountApp()
+
+    expect(wrapper.find('.header-btn-import').exists()).toBe(true)
+    expect(wrapper.find('.header-btn-export').exists()).toBe(true)
+    expect(wrapper.get('.header-btn-export').attributes('disabled')).toBeDefined()
+  })
+
+  it('экспорт активен при непустой истории', () => {
+    localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'r1',
+          text: 'старая запись',
+          createdAt: new Date(2026, 11, 13, 10, 0).getTime(),
+        },
+      ]),
+    )
+    const wrapper = mountApp()
+
+    expect(wrapper.get('.header-btn-export').attributes('disabled')).toBeUndefined()
+  })
+
+  it('клик по «Импорт» открывает выбор файла', async () => {
+    const wrapper = mountApp()
+    const input = wrapper.get<HTMLInputElement>('.app-import-input')
+    const clickSpy = vi.spyOn(input.element, 'click')
+
+    await wrapper.get('.header-btn-import').trigger('click')
+
+    expect(clickSpy).toHaveBeenCalledOnce()
+    clickSpy.mockRestore()
+  })
+
+  it('экспорт скачивает .json с записями истории', async () => {
+    const record = {
+      id: 'r1',
+      text: 'старая запись',
+      createdAt: new Date(2026, 11, 13, 10, 0).getTime(),
+    }
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([record]))
+    const download = mockDownload()
+
+    const wrapper = mountApp()
+    await wrapper.get('.header-btn-export').trigger('click')
+    await flushPromises()
+
+    // Blob собран из serializeHistory: конверт format/version/records.
+    expect(download.createObjectURL).toHaveBeenCalledOnce()
+    const blob = download.getBlob()
+    expect(blob).toBeDefined()
+    const parsed = JSON.parse(await (blob as Blob).text())
+    expect(parsed).toEqual({
+      format: HISTORY_EXPORT_FORMAT,
+      version: HISTORY_EXPORT_VERSION,
+      records: [record],
+    })
+
+    // Временная ссылка <a download> с именем файла и датой.
+    const anchor = download.getAnchor()
+    expect(anchor).not.toBeNull()
+    expect(anchor?.getAttribute('href')).toBe('blob:mock-history')
+    expect(anchor?.download).toMatch(/^ad-editor-history-\d{4}-\d{2}-\d{2}\.json$/)
+    expect(download.revokeObjectURL).toHaveBeenCalledWith('blob:mock-history')
+
+    // ElMessage телепортируется в body.
+    expect(document.body.textContent).toContain('История выгружена в файл')
+  })
+
+  it('импорт объединяет записи из файла с историей (дедуп по id)', async () => {
+    const existing = {
+      id: 'r1',
+      text: 'старая запись',
+      createdAt: new Date(2026, 11, 13, 10, 0).getTime(),
+    }
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([existing]))
+
+    const fresh = {
+      id: 'r2',
+      text: 'из файла',
+      createdAt: new Date(2026, 11, 14, 20, 36).getTime(),
+    }
+    const file = new File(
+      [
+        JSON.stringify({
+          format: HISTORY_EXPORT_FORMAT,
+          version: HISTORY_EXPORT_VERSION,
+          records: [existing, fresh], // r1 — дубликат существующего
+        }),
+      ],
+      'history.json',
+      { type: 'application/json' },
+    )
+
+    const wrapper = mountApp()
+    await pickFile(wrapper, file)
+
+    // r1 не задвоился, r2 добавился свежей первой.
+    const entries = wrapper.findAll('.history-entry')
+    expect(entries).toHaveLength(2)
+    const stored = loadHistory()
+    expect(stored).toHaveLength(2)
+    expect(stored[0]?.id).toBe('r2')
+    expect(document.body.textContent).toContain('Импортировано записей: 1')
+  })
+
+  it('повторный импорт тех же записей ничего не добавляет', async () => {
+    const existing = {
+      id: 'r1',
+      text: 'старая запись',
+      createdAt: new Date(2026, 11, 13, 10, 0).getTime(),
+    }
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([existing]))
+
+    const file = new File(
+      [
+        JSON.stringify({
+          format: HISTORY_EXPORT_FORMAT,
+          version: HISTORY_EXPORT_VERSION,
+          records: [existing],
+        }),
+      ],
+      'history.json',
+      { type: 'application/json' },
+    )
+
+    const wrapper = mountApp()
+    await pickFile(wrapper, file)
+
+    expect(wrapper.findAll('.history-entry')).toHaveLength(1)
+    expect(loadHistory()).toHaveLength(1)
+    expect(document.body.textContent).toContain('Все записи уже есть в истории')
+  })
+
+  it('импорт битого файла показывает ошибку и не трогает историю', async () => {
+    const existing = {
+      id: 'r1',
+      text: 'старая запись',
+      createdAt: new Date(2026, 11, 13, 10, 0).getTime(),
+    }
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([existing]))
+
+    const file = new File(['{не json'], 'broken.json', { type: 'application/json' })
+
+    const wrapper = mountApp()
+    await pickFile(wrapper, file)
+
+    expect(document.body.textContent).toContain('Файл не является корректным JSON')
+    expect(wrapper.findAll('.history-entry')).toHaveLength(1)
+    expect(loadHistory()).toHaveLength(1)
   })
 })

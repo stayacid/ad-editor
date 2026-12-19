@@ -5,11 +5,16 @@ import {
   clearHistory,
   createRecordId,
   formatRecordDate,
+  HISTORY_EXPORT_FORMAT,
+  HISTORY_EXPORT_VERSION,
   HISTORY_STORAGE_KEY,
+  importHistoryRecords,
   loadHistory,
   MAX_HISTORY_RECORDS,
+  parseHistoryExport,
   removeHistoryRecord,
   saveHistory,
+  serializeHistory,
   type HistoryRecord,
 } from '../components/history'
 
@@ -158,5 +163,119 @@ describe('history — formatRecordDate', () => {
     // Дата сконструирована в локальной таймзоне — форматирование детерминировано.
     const createdAt = new Date(2026, 11, 14, 20, 36).getTime()
     expect(formatRecordDate(createdAt)).toBe('14.12.2026, 20:36')
+  })
+})
+
+describe('history — serializeHistory', () => {
+  it('формирует JSON-конверт с format, version и записями', () => {
+    const records = [makeRecord('1', 'запись', new Date(2026, 11, 14, 20, 36).getTime())]
+
+    const parsed = JSON.parse(serializeHistory(records))
+
+    expect(parsed).toEqual({
+      format: HISTORY_EXPORT_FORMAT,
+      version: HISTORY_EXPORT_VERSION,
+      records,
+    })
+  })
+
+  it('сериализует пустой список', () => {
+    expect(JSON.parse(serializeHistory([]))).toEqual({
+      format: HISTORY_EXPORT_FORMAT,
+      version: HISTORY_EXPORT_VERSION,
+      records: [],
+    })
+  })
+})
+
+describe('history — parseHistoryExport', () => {
+  it('roundtrip: парсит конверт serializeHistory обратно в записи', () => {
+    const old = makeRecord('1', 'старая', new Date(2026, 11, 13, 10, 0).getTime())
+    const fresh = makeRecord('2', 'свежая', new Date(2026, 11, 14, 20, 36).getTime())
+
+    const parsed = parseHistoryExport(serializeHistory([old, fresh]))
+
+    expect(parsed).toEqual([fresh, old]) // свежие первыми
+  })
+
+  it('принимает голый массив записей без конверта', () => {
+    const record = makeRecord('1', 'запись', Date.now())
+
+    expect(parseHistoryExport(JSON.stringify([record]))).toEqual([record])
+  })
+
+  it('отбрасывает некорректные записи, валидные оставляет', () => {
+    const good = makeRecord('1', 'нормальная запись', Date.now())
+    const raw = JSON.stringify({
+      format: HISTORY_EXPORT_FORMAT,
+      version: HISTORY_EXPORT_VERSION,
+      records: [good, null, { id: '2', text: 'без даты' }, { id: 3, text: 'числовой id' }],
+    })
+
+    expect(parseHistoryExport(raw)).toEqual([good])
+  })
+
+  it('бросает ошибку при некорректном JSON', () => {
+    expect(() => parseHistoryExport('{не json')).toThrow('Файл не является корректным JSON')
+  })
+
+  it('бросает ошибку, если в конверте нет массива records', () => {
+    expect(() => parseHistoryExport('{"foo": 1}')).toThrow('В файле нет списка записей')
+  })
+
+  it('бросает ошибку, если валидных записей нет вовсе', () => {
+    expect(() => parseHistoryExport('{"records": []}')).toThrow(
+      'В файле нет корректных записей истории',
+    )
+    expect(() => parseHistoryExport('[1, 2, null]')).toThrow(
+      'В файле нет корректных записей истории',
+    )
+  })
+})
+
+describe('history — importHistoryRecords', () => {
+  it('объединяет с существующими, дедуплицирует по id (существующая выигрывает)', () => {
+    const existing = makeRecord('1', 'существующая', new Date(2026, 11, 13, 10, 0).getTime())
+    saveHistory([existing])
+
+    const duplicate = makeRecord('1', 'та же id, другой текст', Date.now())
+    const fresh = makeRecord('2', 'новая из файла', new Date(2026, 11, 14, 20, 36).getTime())
+    const records = importHistoryRecords([duplicate, fresh])
+
+    expect(records).toHaveLength(2)
+    expect(records[0]).toEqual(fresh) // свежая первой
+    expect(records[1]).toEqual(existing) // дубликат по id не затёр существующий
+    expect(loadHistory()).toEqual(records)
+  })
+
+  it('сортирует объединённый список свежими первыми', () => {
+    const old = makeRecord('1', 'старая', new Date(2026, 11, 10, 10, 0).getTime())
+    saveHistory([old])
+    const middle = makeRecord('2', 'средняя', new Date(2026, 11, 12, 10, 0).getTime())
+    const fresh = makeRecord('3', 'свежая', new Date(2026, 11, 14, 10, 0).getTime())
+
+    const records = importHistoryRecords([fresh, middle])
+
+    expect(records.map((record) => record.id)).toEqual(['3', '2', '1'])
+  })
+
+  it('обрезает до MAX_HISTORY_RECORDS, вытесняя старые', () => {
+    const base = new Date(2026, 11, 1, 10, 0).getTime()
+    const existing = Array.from({ length: MAX_HISTORY_RECORDS - 2 }, (_, i) =>
+      makeRecord(`e${i}`, `существующая ${i}`, base + i * 1000),
+    )
+    saveHistory(existing)
+
+    const incoming = Array.from({ length: 5 }, (_, i) =>
+      makeRecord(`i${i}`, `из файла ${i}`, base + (MAX_HISTORY_RECORDS + i) * 1000),
+    )
+    const records = importHistoryRecords(incoming)
+
+    expect(records).toHaveLength(MAX_HISTORY_RECORDS)
+    // Все 5 импортированных свежее существующих — наверху.
+    expect(records.slice(0, 5).map((record) => record.id)).toEqual(['i4', 'i3', 'i2', 'i1', 'i0'])
+    // Самая старая существующая вытеснена.
+    expect(records.some((record) => record.id === 'e0')).toBe(false)
+    expect(loadHistory()).toEqual(records)
   })
 })

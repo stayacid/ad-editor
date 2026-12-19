@@ -5,15 +5,21 @@
 // создаются после успешного копирования текста (TextEditor эмитит `copied`).
 // Вставка записи из истории в окно ввода: кнопка «стрелочка вверх» в
 // HistoryEntry (с подтверждением) → App.vue вызывает TextEditor.insertFromHistory.
+// Экспорт/импорт истории в .json: кнопки в шапке (serializeHistory/
+// parseHistoryExport/importHistoryRecords из history.ts).
 
+import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
 
 import TextEditor from './components/TextEditor.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
 import {
   addHistoryRecord,
+  importHistoryRecords,
   loadHistory,
+  parseHistoryExport,
   removeHistoryRecord,
+  serializeHistory,
   type HistoryRecord,
 } from './components/history'
 
@@ -42,6 +48,64 @@ function onRemoveRecord(id: string): void {
 function onRestoreRecord(record: HistoryRecord): void {
   editorRef.value?.insertFromHistory(record.text)
 }
+
+// ---- Экспорт/импорт истории в .json (кнопки в шапке) ----
+
+// Template ref на скрытый file input импорта (открывается кнопкой «Импорт»).
+const importInputRef = ref<HTMLInputElement | null>(null)
+
+/** Выгрузка истории в .json: Blob → временная ссылка <a download> → клик. */
+function onExportHistory(): void {
+  if (records.value.length === 0) return
+
+  const blob = new Blob([serializeHistory(records.value)], {
+    type: 'application/json',
+  })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `ad-editor-history-${new Date().toISOString().slice(0, 10)}.json`
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+
+  ElMessage({ message: 'История выгружена в файл', type: 'success' })
+}
+
+/** Кнопка «Импорт» — открывает выбор файла. */
+function onImportClick(): void {
+  importInputRef.value?.click()
+}
+
+/**
+ * Файл выбран: парсим (parseHistoryExport бросает Error с сообщением для
+ * ElMessage), объединяем с текущей историей (дедуп по id) и обновляем
+ * records. value сбрасывается, чтобы повторный выбор того же файла снова
+ * вызывал change.
+ */
+async function onImportFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  try {
+    const incoming = parseHistoryExport(await file.text())
+    const before = records.value.length
+    records.value = importHistoryRecords(incoming)
+    const added = records.value.length - before
+    ElMessage({
+      message: added > 0 ? `Импортировано записей: ${added}` : 'Все записи уже есть в истории',
+      type: 'success',
+    })
+  } catch (error) {
+    ElMessage({
+      message: error instanceof Error ? error.message : 'Не удалось импортировать файл',
+      type: 'error',
+    })
+  }
+}
 </script>
 
 <template>
@@ -51,6 +115,57 @@ function onRestoreRecord(record: HistoryRecord): void {
       <div class="app-header-text">
         <h1 class="app-title">Z Route Redemption</h1>
         <p class="app-subtitle">Редактор текста</p>
+      </div>
+
+      <!-- Экспорт/импорт истории в .json: на мобильных — только иконки. -->
+      <div class="app-header-actions">
+        <input
+          ref="importInputRef"
+          type="file"
+          class="app-import-input"
+          accept=".json,application/json"
+          tabindex="-1"
+          @change="onImportFileChange"
+        />
+        <button
+          type="button"
+          class="header-btn header-btn-import"
+          title="Загрузить историю из файла .json"
+          aria-label="Загрузить историю из файла"
+          @click="onImportClick"
+        >
+          <!-- Иконка «загрузка» (стрелка вверх в лоток) — inline SVG, без зависимостей. -->
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+            <path
+              d="M8 9.5v-7M4.75 5.75 8 2.5l3.25 3.25M2.5 11v2.5h11V11"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="header-btn-label">Импорт</span>
+        </button>
+        <button
+          type="button"
+          class="header-btn header-btn-export"
+          title="Выгрузить историю в файл .json"
+          aria-label="Выгрузить историю в файл"
+          :disabled="records.length === 0"
+          @click="onExportHistory"
+        >
+          <!-- Иконка «выгрузка» (стрелка вниз в лоток) — inline SVG, без зависимостей. -->
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+            <path
+              d="M8 2.5v7M4.75 6.25 8 9.5l3.25-3.25M2.5 11v2.5h11V11"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="header-btn-label">Экспорт</span>
+        </button>
       </div>
     </header>
 
@@ -63,11 +178,7 @@ function onRestoreRecord(record: HistoryRecord): void {
       <!-- Этап 5: список истории записей (localStorage) -->
       <aside class="history-panel" aria-label="История записей">
         <h2 class="history-title">История</h2>
-        <HistoryPanel
-          :records="records"
-          @remove="onRemoveRecord"
-          @restore="onRestoreRecord"
-        />
+        <HistoryPanel :records="records" @remove="onRemoveRecord" @restore="onRestoreRecord" />
       </aside>
     </main>
   </div>
@@ -176,6 +287,73 @@ body {
   font-size: 0.8125rem;
 }
 
+/* На узких экранах блок заголовка сжимается (переносится), а не выдавливает
+ * кнопки экспорта/импорта из шапки. */
+.app-header-text {
+  min-width: 0;
+}
+
+/* ---- Экспорт/импорт истории в .json (кнопки в шапке) ---- */
+
+.app-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+/* Скрытый file input: открывается программно кнопкой «Импорт». */
+.app-import-input {
+  display: none;
+}
+
+.header-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  /* Этап 6: 44px тач-таргет (iOS HIG / WCAG 2.5.5). */
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.header-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.header-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.header-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Mobile-first: на мобильных — только иконка, подпись — на десктопе
+ * (в media 768px ниже). */
+.header-btn-label {
+  display: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
 .app-main {
   flex: 1;
   display: flex;
@@ -260,6 +438,15 @@ body {
 
   .app-header {
     padding-top: 1rem;
+  }
+
+  /* На десктопе у кнопок шапки показываем подписи. */
+  .header-btn {
+    padding: 0.5rem 0.875rem;
+  }
+
+  .header-btn-label {
+    display: inline;
   }
 
   .app-main {

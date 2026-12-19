@@ -699,7 +699,7 @@ describe('TextEditor — mobile-полировка (Этап 6)', () => {
     // Тулбар идёт после окна ввода в DOM: нативное меню выделения телефона
     // всплывает над выделенным текстом и перекрывает кнопки, если тулбар сверху.
     expect(
-      content!.compareDocumentPosition(toolbar!) & Node.DOCUMENT_POSITION_FOLLOWING
+      content!.compareDocumentPosition(toolbar!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     wrapper.unmount()
   })

@@ -117,3 +117,76 @@ export function formatRecordDate(createdAt: number): string {
     minute: '2-digit',
   }).format(new Date(createdAt))
 }
+
+// ---- Экспорт/импорт истории в .json (кнопки в шапке App.vue) ----
+
+/** Имя формата и версия файла экспорта (конверт, см. serializeHistory). */
+export const HISTORY_EXPORT_FORMAT = 'ad-editor-history'
+export const HISTORY_EXPORT_VERSION = 1
+
+/**
+ * Сериализует историю в JSON-строку для выгрузки в файл.
+ *
+ * Файл — конверт `{ format, version, records }`: имя формата защищает от
+ * импорта посторонних JSON-файлов, версия — от смены схемы записей.
+ */
+export function serializeHistory(records: HistoryRecord[]): string {
+  return JSON.stringify(
+    {
+      format: HISTORY_EXPORT_FORMAT,
+      version: HISTORY_EXPORT_VERSION,
+      records,
+    },
+    null,
+    2,
+  )
+}
+
+/**
+ * Парсит файл экспорта: принимает конверт `{ records }` и голый массив
+ * записей. Некорректные записи отбрасываются (валидация — та же
+ * isValidRecord, что и при чтении localStorage). Ошибка бросается только
+ * если JSON некорректен или валидных записей нет вовсе — сообщение
+ * предназначено для показа в ElMessage.
+ */
+export function parseHistoryExport(raw: string): HistoryRecord[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('Файл не является корректным JSON')
+  }
+
+  const list: unknown =
+    typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)['records']
+      : parsed
+
+  if (!Array.isArray(list)) {
+    throw new Error('В файле нет списка записей')
+  }
+
+  const records = list.filter(isValidRecord)
+  if (records.length === 0) {
+    throw new Error('В файле нет корректных записей истории')
+  }
+
+  return records.sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/**
+ * Импортирует записи в историю: объединяет с существующими (не заменяет),
+ * дедуплицирует по id — существующая запись с тем же id выигрывает,
+ * сортирует свежие первыми, обрезает до MAX_HISTORY_RECORDS и сохраняет.
+ * Возвращает новый список (для обновления records в App.vue).
+ */
+export function importHistoryRecords(incoming: HistoryRecord[]): HistoryRecord[] {
+  const existing = loadHistory()
+  const existingIds = new Set(existing.map((record) => record.id))
+  const merged = [...existing, ...incoming.filter((record) => !existingIds.has(record.id))]
+  merged.sort((a, b) => b.createdAt - a.createdAt)
+
+  const records = merged.slice(0, MAX_HISTORY_RECORDS)
+  saveHistory(records)
+  return records
+}
